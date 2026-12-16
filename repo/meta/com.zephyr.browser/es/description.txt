@@ -1,2 +1,14 @@
-<p>Un navegador Android centrado en la privacidad, escrito por completo en Kotlin con el WebView del sistema. Sin motores propietarios ni telemetría.</p>
-<ul><li>Bloqueador de anuncios y rastreadores integrado.</li><li>Pestañas privadas.</li><li>VPN integrada.</li><li>Bóveda de contraseñas.</li><li>Temas.</li></ul>
+<p>Un navegador para Android centrado en la privacidad, escrito en Kotlin sobre el WebView del sistema. Sin motor propietario, sin telemetría y sin anuncios — en su lugar, bloqueador de anuncios, VPN y asistente de IA integrados.</p>
+<ul>
+<li><b>Privacidad:</b> pestañas de incógnito, bloqueo de anuncios y rastreadores con listas que se actualizan solas, gestión de avisos de cookies, ajustes por sitio, borrado de datos del sitio con un toque.</li>
+<li><b>VPN:</b> perfiles WireGuard y AmneziaWG, ping a servidores, modo para todo el teléfono o solo el navegador, kill switch, exclusiones por aplicación.</li>
+<li><b>Inicio:</b> saludo con el tiempo, tarjeta «Continuar», cuadrícula de herramientas personalizable, recientes y marcadores con vistas grandes, fondo propio.</li>
+<li><b>Pestañas:</b> selector con vistas previas, suspensión de pestañas en segundo plano, recuperación tras fallos, reproductor de vídeo flotante.</li>
+<li><b>Búsqueda:</b> Google, Yandex, DuckDuckGo, Bing, Brave, Startpage, Ecosia o un buscador propio, sugerencias en vivo.</li>
+<li><b>Asistente de IA</b> que lee la página actual y actúa sobre ella.</li>
+<li><b>Descargas y archivos:</b> gestor de descargas propio, guardado de vídeos, gestor de archivos, visores de fotos, vídeo y PDF.</li>
+<li><b>Lectura:</b> modo lectura con texto a voz, traducción de páginas, páginas sin conexión, guardar como PDF.</li>
+<li><b>Contraseñas:</b> bóveda cifrada (AES-256-GCM), importación/exportación CSV, autocompletado.</li>
+<li><b>Herramientas:</b> escáner QR, dictado sin conexión, scripts de usuario, recordatorios.</li>
+<li><b>Temas:</b> Material 3, 18 temas de color, claro/oscuro, modo oscuro o sepia por sitio.</li>
+</ul>

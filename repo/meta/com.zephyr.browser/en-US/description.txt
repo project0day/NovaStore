@@ -1,8 +1,14 @@
-<p>A privacy-focused Android browser built entirely in Kotlin with System WebView. No proprietary rendering engines, no telemetry, no bloatware.</p>
+<p>A privacy-focused Android browser written in Kotlin on top of the System WebView. No proprietary engine, no telemetry, no ads — a built-in ad blocker, VPN and AI assistant instead.</p>
 <ul>
-<li>Built-in ad and tracker blocker.</li>
-<li>Private tabs that leave no history.</li>
-<li>Built-in VPN.</li>
-<li>Password vault.</li>
-<li>Themes.</li>
+<li><b>Privacy:</b> incognito tabs, ad and tracker blocking with auto-updating lists, cookie-banner handling, per-site settings, one-tap site data cleanup.</li>
+<li><b>VPN:</b> WireGuard and AmneziaWG profiles, server ping, whole-phone or browser-only mode, kill switch, per-app exclusions.</li>
+<li><b>Home screen:</b> weather greeting, «Continue» card, customizable tools grid, recent and bookmarks with large previews, custom wallpaper.</li>
+<li><b>Tabs:</b> switcher with previews, sleeping background tabs, crash recovery, floating video player.</li>
+<li><b>Search:</b> Google, Yandex, DuckDuckGo, Bing, Brave, Startpage, Ecosia or a custom engine, live suggestions.</li>
+<li><b>AI assistant</b> that can read and act on the current page.</li>
+<li><b>Downloads and files:</b> own download manager, video saving, file manager, photo, video and PDF viewers.</li>
+<li><b>Reading:</b> reader mode with text-to-speech, page translation, offline pages, save as PDF.</li>
+<li><b>Passwords:</b> encrypted vault (AES-256-GCM), CSV import/export, form autofill.</li>
+<li><b>Tools:</b> QR scanner, offline voice input, userscripts, reminders.</li>
+<li><b>Themes:</b> Material 3, 18 color themes, light/dark, per-site dark or sepia mode.</li>
 </ul>

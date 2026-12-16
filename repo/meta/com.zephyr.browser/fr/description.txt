@@ -1,2 +1,14 @@
-<p>Un navigateur Android axé sur la confidentialité, écrit entièrement en Kotlin avec le WebView système. Pas de moteur propriétaire, pas de télémétrie.</p>
-<ul><li>Bloqueur de publicités et de traceurs intégré.</li><li>Onglets privés.</li><li>VPN intégré.</li><li>Coffre de mots de passe.</li><li>Thèmes.</li></ul>
+<p>Un navigateur Android axé sur la confidentialité, écrit en Kotlin sur le WebView système. Pas de moteur propriétaire, pas de télémétrie, pas de pubs — à la place, un bloqueur de pubs, un VPN et un assistant IA intégrés.</p>
+<ul>
+<li><b>Confidentialité :</b> onglets privés, blocage des pubs et traqueurs avec listes mises à jour automatiquement, gestion des bannières cookies, réglages par site, nettoyage des données d'un site en un geste.</li>
+<li><b>VPN :</b> profils WireGuard et AmneziaWG, ping des serveurs, mode tout le téléphone ou navigateur seul, kill switch, exclusions par application.</li>
+<li><b>Accueil :</b> météo, carte « Continuer », grille d'outils personnalisable, récents et favoris avec grands aperçus, fond d'écran personnalisé.</li>
+<li><b>Onglets :</b> sélecteur avec aperçus, mise en veille des onglets, récupération après plantage, lecteur vidéo flottant.</li>
+<li><b>Recherche :</b> Google, Yandex, DuckDuckGo, Bing, Brave, Startpage, Ecosia ou moteur personnalisé, suggestions en direct.</li>
+<li><b>Assistant IA</b> capable de lire la page et d'agir dessus.</li>
+<li><b>Téléchargements et fichiers :</b> gestionnaire de téléchargements, enregistrement de vidéos, gestionnaire de fichiers, visionneuses photo, vidéo et PDF.</li>
+<li><b>Lecture :</b> mode lecture avec synthèse vocale, traduction de pages, pages hors ligne, enregistrement en PDF.</li>
+<li><b>Mots de passe :</b> coffre chiffré (AES-256-GCM), import/export CSV, remplissage automatique.</li>
+<li><b>Outils :</b> scanner QR, saisie vocale hors ligne, scripts utilisateur, rappels.</li>
+<li><b>Thèmes :</b> Material 3, 18 thèmes de couleur, clair/sombre, mode sombre ou sépia par site.</li>
+</ul>
