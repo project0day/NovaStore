@@ -92,4 +92,13 @@ interface DownloadRequester {
      * more than [maxAgeMillis] ago. Returns how many.
      */
     suspend fun purgeCompletedOlderThan(maxAgeMillis: Long): Int
+
+    /**
+     * Keeps Nova Store alive in the background (foreground "working"
+     * notification) until [releaseKeepAlive] with the same [tag] — used by
+     * long pipelines such as "Update all" that also verify and install.
+     */
+    fun acquireKeepAlive(tag: String) = Unit
+
+    fun releaseKeepAlive(tag: String) = Unit
 }

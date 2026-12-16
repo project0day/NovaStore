@@ -10,4 +10,9 @@
     <string name="notification_update_all">Обновить все</string>
     <string name="links_browser_lost_app">Браузер не передал, какое приложение открыть. На странице Play нажмите «Поделиться» → Nova Store.</string>
     <string name="channel_scan">Проверка обновлений</string>
+    <string name="summary_updated">Обновлено: %1$d</string>
+    <string name="summary_waiting_title">Ждут подтверждения: %1$d</string>
+    <string name="summary_failed_title">Не удалось обновить: %1$d</string>
+    <string name="summary_waiting">ждут подтверждения: %1$d</string>
+    <string name="summary_failed">ошибок: %1$d</string>
 </resources>

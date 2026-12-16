@@ -159,7 +159,7 @@ class SearchViewModel @Inject constructor(
                     when (val result = searchApps(debounced.trim())) {
                         is AppResult.Success -> emit(SearchResult(debounced, result.value.ifEmpty { local }))
                         is AppResult.Failure -> emit(
-                            SearchResult(debounced, local, error = result.error.userMessage.takeIf { local.isEmpty() }),
+                            SearchResult(debounced, local, error = result.error.localizedMessage.takeIf { local.isEmpty() }),
                         )
                     }
                 }

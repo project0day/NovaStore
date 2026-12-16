@@ -10,4 +10,9 @@
     <string name="notification_update_all">Actualizar todo</string>
     <string name="links_browser_lost_app">El navegador no indicó qué app abrir. En la página de Play usa Compartir → Nova Store.</string>
     <string name="channel_scan">Comprobación de actualizaciones</string>
+    <string name="summary_updated">Actualizadas: %1$d</string>
+    <string name="summary_waiting_title">Esperando confirmación: %1$d</string>
+    <string name="summary_failed_title">Fallaron: %1$d</string>
+    <string name="summary_waiting">%1$d esperando confirmación</string>
+    <string name="summary_failed">%1$d con error</string>
 </resources>

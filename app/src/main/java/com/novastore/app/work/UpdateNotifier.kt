@@ -38,6 +38,7 @@ class UpdateNotifier @Inject constructor(
     @ApplicationContext private val context: Context,
     private val updatesRepository: UpdatesRepository,
     private val settingsDataStore: SettingsDataStore,
+    private val updateAllController: com.novastore.app.domain.usecase.UpdateAllController,
 ) {
     private val lock = Mutex()
 
@@ -79,6 +80,12 @@ class UpdateNotifier @Inject constructor(
         val hasNew = keys.any { it !in announced }
         // Remember only what is still pending, so the set never grows forever.
         settingsDataStore.setNotifiedUpdates(announced.intersect(keys) + keys)
+        // The user is looking at the store: the Updates screen already shows
+        // the list (now counted as seen) — no card popping up over it.
+        if (com.novastore.app.core.common.AppVisibility.isVisible || updateAllController.inProgress.value) {
+            manager.cancel(NOTIFICATION_ID)
+            return@withLock
+        }
 
         val count = deliverable.size
         val title = context.getString(R.string.notification_updates_title, count)

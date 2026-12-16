@@ -42,6 +42,7 @@ class SettingsDataStore @Inject constructor(
 ) {
     private object Keys {
         val AUTOMATIC_UPDATES = booleanPreferencesKey("automatic_updates")
+        val AUTO_UPDATE_NIGHT_ONLY = booleanPreferencesKey("auto_update_night_only")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val CHARGING_ONLY = booleanPreferencesKey("charging_only")
         val BATTERY_THRESHOLD = intPreferencesKey("battery_threshold")
@@ -150,6 +151,7 @@ class SettingsDataStore @Inject constructor(
         notificationsEnabled = this[Keys.NOTIFICATIONS_ENABLED] ?: true,
         anonymousMode = this[Keys.ANONYMOUS_MODE] ?: true,
         playUpdatesEnabled = this[Keys.PLAY_UPDATES_ENABLED] ?: true,
+        autoUpdateNightOnly = this[Keys.AUTO_UPDATE_NIGHT_ONLY] ?: true,
     )
 
     suspend fun update(transform: (UpdateSettings) -> UpdateSettings) = withContext(dispatcherProvider.io) {
@@ -173,6 +175,7 @@ class SettingsDataStore @Inject constructor(
             prefs[Keys.NOTIFICATIONS_ENABLED] = next.notificationsEnabled
             prefs[Keys.ANONYMOUS_MODE] = next.anonymousMode
             prefs[Keys.PLAY_UPDATES_ENABLED] = next.playUpdatesEnabled
+            prefs[Keys.AUTO_UPDATE_NIGHT_ONLY] = next.autoUpdateNightOnly
         }
     }
 

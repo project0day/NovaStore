@@ -5,6 +5,8 @@ enum class InstallationMode {
     STANDARD,
     ROOT,
     MANAGED,
+    /** Silent installation through Shizuku (adb privileges, no root). */
+    SHIZUKU,
 }
 
 enum class RootAccessState {

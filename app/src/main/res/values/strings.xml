@@ -24,4 +24,9 @@
     <string name="notification_update_all">Update all</string>
     <string name="links_browser_lost_app">The browser did not pass which app to open. On the Play page use Share → Nova Store.</string>
     <string name="channel_scan">Update checks</string>
+    <string name="summary_updated">Updated: %1$d</string>
+    <string name="summary_waiting_title">Waiting for your tap: %1$d</string>
+    <string name="summary_failed_title">Update failed: %1$d</string>
+    <string name="summary_waiting">%1$d waiting for a tap</string>
+    <string name="summary_failed">%1$d failed</string>
 </resources>

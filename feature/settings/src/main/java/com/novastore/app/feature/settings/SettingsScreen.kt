@@ -386,6 +386,14 @@ fun SettingsScreen(
                     checked = state.settings.automaticUpdates,
                     onChecked = { enabled -> viewModel.updateSettings { it.copy(automaticUpdates = enabled) } },
                 )
+                if (state.settings.automaticUpdates) {
+                    SwitchRow(
+                        label = stringResource(UiR.string.settings_auto_night),
+                        description = stringResource(UiR.string.settings_auto_night_desc),
+                        checked = state.settings.autoUpdateNightOnly,
+                        onChecked = { enabled -> viewModel.updateSettings { it.copy(autoUpdateNightOnly = enabled) } },
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     ToggleTile(
                         label = stringResource(UiR.string.settings_wifi_only),
@@ -472,6 +480,8 @@ fun SettingsScreen(
             // Advanced
             // ----------------------------------------------------------
             SettingsSection(title = stringResource(UiR.string.settings_advanced)) {
+                ShizukuSection(state.settings, viewModel)
+                RowDivider()
                 InstallationModeDropdown(
                     selected = state.settings.installationMode,
                     onSelect = { mode -> viewModel.updateSettings { it.copy(installationMode = mode) } },
@@ -1172,6 +1182,7 @@ private fun installationModeLabel(mode: InstallationMode): Int = when (mode) {
     InstallationMode.STANDARD -> UiR.string.settings_mode_standard
     InstallationMode.ROOT -> UiR.string.settings_mode_root
     InstallationMode.MANAGED -> UiR.string.settings_mode_managed
+    InstallationMode.SHIZUKU -> UiR.string.settings_mode_shizuku
 }
 
 // ----------------------------------------------------------------------
@@ -1314,6 +1325,69 @@ private fun RepositoryRow(
 // ----------------------------------------------------------------------
 // Root / banners / dialogs
 // ----------------------------------------------------------------------
+
+/**
+ * "Silent installation (Shizuku)": one button that walks through
+ * get Shizuku → start it → allow Nova Store → silent installs on.
+ */
+@Composable
+private fun ShizukuSection(settings: com.novastore.app.core.model.UpdateSettings, viewModel: SettingsViewModel) {
+    val shizuku by viewModel.shizukuState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Shizuku may have been started meanwhile in its own app.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        viewModel.refreshShizuku()
+        onPauseOrDispose { }
+    }
+    val silentOn = !settings.confirmBeforeInstallation &&
+        settings.installationMode in setOf(
+            com.novastore.app.core.model.InstallationMode.AUTOMATIC,
+            com.novastore.app.core.model.InstallationMode.SHIZUKU,
+        )
+    val (status, action) = when (shizuku) {
+        com.novastore.app.core.installer.ShizukuState.NOT_INSTALLED ->
+            UiR.string.settings_shizuku_not_installed to UiR.string.settings_shizuku_get
+        com.novastore.app.core.installer.ShizukuState.NOT_RUNNING ->
+            UiR.string.settings_shizuku_not_running to UiR.string.settings_shizuku_open
+        com.novastore.app.core.installer.ShizukuState.PERMISSION_REQUIRED ->
+            UiR.string.settings_shizuku_permission to UiR.string.settings_shizuku_allow
+        com.novastore.app.core.installer.ShizukuState.READY ->
+            if (silentOn) UiR.string.settings_shizuku_ready_on to null
+            else UiR.string.settings_shizuku_ready_off to UiR.string.settings_shizuku_enable
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(UiR.string.settings_shizuku_title), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = stringResource(status),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (shizuku == com.novastore.app.core.installer.ShizukuState.READY && silentOn) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+        if (action != null) {
+            TextButton(
+                onClick = {
+                    if (shizuku == com.novastore.app.core.installer.ShizukuState.NOT_INSTALLED) {
+                        // Nova Store handles market:// links itself.
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=moe.shizuku.privileged.api"))
+                                    .setPackage(context.packageName)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    } else {
+                        viewModel.onShizukuAction()
+                    }
+                },
+            ) {
+                Text(stringResource(action), color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
 
 @Composable
 private fun RootStatusSection(state: SettingsUiState, viewModel: SettingsViewModel) {

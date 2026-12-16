@@ -17,8 +17,8 @@ android {
         applicationId = "com.novastore.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "7.2.1"
+        versionCode = 13
+        versionName = "7.3.0"
     }
 
     signingConfigs {
@@ -110,6 +110,7 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
+    implementation(libs.shizuku.provider)
 
     // Compose
     implementation(platform(libs.compose.bom))

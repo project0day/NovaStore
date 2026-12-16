@@ -87,7 +87,7 @@ class InstalledViewModel @Inject constructor(
         viewModelScope.launch {
             loading.value = true
             when (val result = scanInstalledApps()) {
-                is com.novastore.app.core.common.AppResult.Failure -> lastError.value = result.error.userMessage
+                is com.novastore.app.core.common.AppResult.Failure -> lastError.value = result.error.localizedMessage
                 is com.novastore.app.core.common.AppResult.Success -> lastError.value = null
             }
             loading.value = false

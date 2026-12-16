@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="install_ready_text">Downloaded — tap to install</string>
+    <string name="install_action">Install</string>
+    <string name="install_done_text">Installed</string>
+    <string name="install_open_action">Open</string>
+    <string name="install_failed_text">Installation failed</string>
+</resources>

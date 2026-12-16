@@ -17,6 +17,8 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun update(transform: (UpdateSettings) -> UpdateSettings) {
         settingsDataStore.update(transform)
     }
+
+    override suspend fun ignoredUpdates(): Set<String> = settingsDataStore.ignoredUpdatesSnapshot()
 }
 
 /** Domain NetworkMonitor implemented on top of the core network monitor. */

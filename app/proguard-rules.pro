@@ -18,3 +18,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Shizuku: the installer calls Shizuku.newProcess reflectively.
+-keep class rikka.shizuku.** { *; }

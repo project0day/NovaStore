@@ -20,4 +20,6 @@ data class UpdateSettings(
     val anonymousMode: Boolean = true,
     /** Updates may also be resolved through Google Play (requires a Play session). */
     val playUpdatesEnabled: Boolean = true,
+    /** Automatic updates are installed at night (02:00–06:00) only. */
+    val autoUpdateNightOnly: Boolean = true,
 )

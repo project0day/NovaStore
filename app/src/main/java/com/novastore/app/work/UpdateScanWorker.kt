@@ -112,6 +112,60 @@ class WorkScheduler @Inject constructor(
         )
     }
 
+    /**
+     * (Re-)schedules the background auto-update from settings: off → cancelled;
+     * "at night" → every day around 02:30; otherwise on the scan schedule.
+     * Wi-Fi only / charging only become WorkManager constraints, and it
+     * never runs on low battery.
+     */
+    suspend fun scheduleAutoUpdate() {
+        val settings = settingsDataStore.snapshot()
+        val workManager = WorkManager.getInstance(context)
+        if (!settings.automaticUpdates) {
+            workManager.cancelUniqueWork(AutoUpdateWorker.UNIQUE_NAME)
+            return
+        }
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .setRequiresCharging(settings.chargingOnly)
+            .setRequiresBatteryNotLow(true)
+            .build()
+
+        val builder = if (settings.autoUpdateNightOnly) {
+            PeriodicWorkRequestBuilder<AutoUpdateWorker>(1, TimeUnit.DAYS)
+                .setInitialDelay(millisUntilNextNight(), TimeUnit.MILLISECONDS)
+        } else {
+            val interval = when (settings.schedule) {
+                UpdateSchedule.IMMEDIATELY -> 3L to TimeUnit.HOURS
+                UpdateSchedule.DAILY -> 1L to TimeUnit.DAYS
+                UpdateSchedule.WEEKLY -> 7L to TimeUnit.DAYS
+            }
+            PeriodicWorkRequestBuilder<AutoUpdateWorker>(interval.first, interval.second)
+        }
+        val request = builder
+            .setConstraints(constraints)
+            .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+            .build()
+        workManager.enqueueUniquePeriodicWork(
+            AutoUpdateWorker.UNIQUE_NAME,
+            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+            request,
+        )
+    }
+
+    /** Delay until the next 02:30 local time. */
+    private fun millisUntilNextNight(): Long {
+        val now = java.util.Calendar.getInstance()
+        val next = (now.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, AutoUpdateWorker.NIGHT_START_HOUR)
+            set(java.util.Calendar.MINUTE, 30)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            if (!after(now)) add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        return next.timeInMillis - now.timeInMillis
+    }
+
     /** Immediate one-time scan (user pulled "Check for updates"). */
     fun scanNow() {
         val request = OneTimeWorkRequestBuilder<UpdateScanWorker>()

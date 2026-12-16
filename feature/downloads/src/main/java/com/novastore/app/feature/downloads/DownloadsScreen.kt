@@ -376,7 +376,7 @@ private fun DownloadRow(task: DownloadTaskInfo, active: Boolean, viewModel: Down
 
             if (task.lastError != null) {
                 Text(
-                    text = task.lastError ?: "",
+                    text = com.novastore.app.core.model.UserMessages.localize(task.lastError),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )

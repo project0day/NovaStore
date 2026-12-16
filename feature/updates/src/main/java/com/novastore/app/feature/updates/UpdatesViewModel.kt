@@ -80,7 +80,7 @@ private data class SideState(
 @HiltViewModel
 class UpdatesViewModel @Inject constructor(
     private val checkForUpdates: CheckForUpdatesUseCase,
-    private val updateAll: UpdateAllUseCase,
+    private val updateAllController: com.novastore.app.domain.usecase.UpdateAllController,
     private val downloadUpdate: DownloadUpdateUseCase,
     private val verifyArtifact: VerifyArtifactUseCase,
     private val installPackage: InstallPackageUseCase,
@@ -201,26 +201,38 @@ class UpdatesViewModel @Inject constructor(
         viewModelScope.launch {
             scanning.value = true
             when (val result = checkForUpdates(forceRefresh = true)) {
-                is AppResult.Failure -> lastError.value = result.error.userMessage
+                is AppResult.Failure -> lastError.value = result.error.localizedMessage
                 is AppResult.Success -> lastError.value = null
             }
             scanning.value = false
         }
     }
 
-    fun updateAll() {
+    init {
+        // "Update all" runs in the application scope (survives minimizing
+        // and leaving this screen); the screen only mirrors its state.
         viewModelScope.launch {
-            updateAllInProgress.value = true
-            summary.value = null
-            when (val result = updateAll.invoke()) {
-                is AppResult.Failure -> lastError.value = result.error.userMessage
-                is AppResult.Success -> summary.value = result.value
-            }
-            updateAllInProgress.value = false
-            // The candidate list is re-derived right away so finished apps
-            // drop out of the list without a manual refresh.
-            rescanQuietly()
+            updateAllController.inProgress.collect { updateAllInProgress.value = it }
         }
+        viewModelScope.launch {
+            var seen: AppResult<UpdateAllUseCase.Summary>? = updateAllController.result.value
+            updateAllController.result.collect { result ->
+                if (result == null || result === seen) return@collect
+                seen = result
+                when (result) {
+                    is AppResult.Failure -> lastError.value = result.error.localizedMessage
+                    is AppResult.Success -> summary.value = result.value
+                }
+                // The candidate list is re-derived right away so finished apps
+                // drop out of the list without a manual refresh.
+                rescanQuietly()
+            }
+        }
+    }
+
+    fun updateAll() {
+        summary.value = null
+        updateAllController.start()
     }
 
     /** Download → verify → install a single update without touching the others. */
@@ -245,7 +257,7 @@ class UpdatesViewModel @Inject constructor(
                     is AppResult.Failure -> {
                         // Per-app problem → per-app notice, not the global
                         // "Something went wrong" screen error.
-                        notice.value = UpdateNotice.FailedReason(candidate.installed.appName, download.error.userMessage)
+                        notice.value = UpdateNotice.FailedReason(candidate.installed.appName, download.error.localizedMessage)
                         return@launch
                     }
                     is AppResult.Success -> download.value
@@ -258,7 +270,7 @@ class UpdatesViewModel @Inject constructor(
                         } else {
                             notice.value = UpdateNotice.FailedReason(
                                 candidate.installed.appName,
-                                verification.error.userMessage,
+                                verification.error.localizedMessage,
                             )
                         }
                         return@launch
@@ -270,7 +282,7 @@ class UpdatesViewModel @Inject constructor(
                 when (val install = installPackage(verified.plan, mode)) {
                     is AppResult.Failure -> notice.value = UpdateNotice.FailedReason(
                         candidate.installed.appName,
-                        install.error.userMessage,
+                        install.error.localizedMessage,
                     )
                     is AppResult.Success -> when (install.value) {
                         is InstallResult.Success -> {
@@ -310,7 +322,7 @@ class UpdatesViewModel @Inject constructor(
     fun uninstallModified(packageName: String) {
         viewModelScope.launch {
             when (val result = installedAppsRepository.uninstall(packageName)) {
-                is AppResult.Failure -> lastError.value = result.error.userMessage
+                is AppResult.Failure -> lastError.value = result.error.localizedMessage
                 is AppResult.Success -> Unit
             }
         }

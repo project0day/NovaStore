@@ -348,7 +348,7 @@ fun UpdatesScreen(
                             .filter { it.outcome == com.novastore.app.domain.usecase.UpdateAllUseCase.Outcome.FAILED }
                             .take(3)
                             .forEach { item ->
-                                appendLine("• ${item.appName}: ${item.error?.userMessage ?: ""}")
+                                appendLine("• ${item.appName}: ${item.error?.localizedMessage ?: ""}")
                             }
                     },
                 )

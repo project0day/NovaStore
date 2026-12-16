@@ -41,9 +41,19 @@ data class InstallEvent(
 class PackageInstallerSessionDelegate @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dispatcherProvider: DispatcherProvider,
+    private val notifier: InstallNotifier,
 ) {
     private val pendingSessions = ConcurrentHashMap<Int, CompletableDeferred<InstallResult>>()
     private val planBySession = ConcurrentHashMap<Int, PackageInstallationPlan>()
+
+    /**
+     * Sessions handed over to a "tap to install" notification: the caller
+     * already moved on (the next app of "Update all" proceeds), the session
+     * stays alive until the user taps the notification or swipes it away.
+     */
+    private val detachedSessions = ConcurrentHashMap<Int, String>()
+    private val labelBySession = ConcurrentHashMap<Int, InstallNotifier.AppLabel>()
+    private val confirmBySession = ConcurrentHashMap<Int, Intent>()
     private val events = MutableSharedFlow<InstallEvent>(extraBufferCapacity = 16)
 
     fun observeEvents(): SharedFlow<InstallEvent> = events.asSharedFlow()
@@ -68,6 +78,8 @@ class PackageInstallerSessionDelegate @Inject constructor(
         val deferred = CompletableDeferred<InstallResult>()
         pendingSessions[sessionId] = deferred
         planBySession[sessionId] = plan
+        // Read before the caller deletes extracted XAPK files.
+        labelBySession[sessionId] = notifier.labelFor(plan)
 
         try {
             val session = installer.openSession(sessionId)
@@ -102,23 +114,97 @@ class PackageInstallerSessionDelegate @Inject constructor(
                 session.close()
             }
 
-            val result = withTimeoutOrNull(timeoutMillis) { deferred.await() }
-            if (result == null) {
-                installer.abandonSession(sessionId)
-                InstallResult.Failure(NovaError.Timeout)
-            } else {
-                result
+            var result = withTimeoutOrNull(timeoutMillis) { deferred.await() }
+            if (result == null && !confirmBySession.containsKey(sessionId)) {
+                // No dialog involved: a silent install of a big app is just slow.
+                result = withTimeoutOrNull(SILENT_INSTALL_TIMEOUT) { deferred.await() }
+            }
+            when {
+                result != null -> result
+                // The dialog was left open: keep the session, hand it to a notification.
+                detach(sessionId) -> InstallResult.UserActionRequired
+                else -> {
+                    runCatching { installer.abandonSession(sessionId) }
+                    InstallResult.Failure(NovaError.Timeout)
+                }
             }
         } finally {
             pendingSessions.remove(sessionId)
-            planBySession.remove(sessionId)
+            if (!detachedSessions.containsKey(sessionId)) {
+                planBySession.remove(sessionId)
+                labelBySession.remove(sessionId)
+                confirmBySession.remove(sessionId)
+            }
         }
+    }
+
+    /**
+     * Called by [InstallStatusReceiver] for STATUS_PENDING_USER_ACTION.
+     * In the foreground the system dialog opens right away; in the
+     * background (Android blocks the dialog there) the app gets its own
+     * "tap to install" notification and the caller is released, so
+     * "Update all" keeps going with the next app.
+     */
+    fun onUserActionRequired(sessionId: Int, confirmIntent: Intent?) {
+        if (confirmIntent == null) {
+            onUserActionUnavailable(sessionId)
+            return
+        }
+        confirmBySession[sessionId] = confirmIntent
+        if (notifier.isAppInForeground()) {
+            val shown = try {
+                context.startActivity(Intent(confirmIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                true
+            } catch (_: Exception) {
+                false
+            }
+            if (shown) return
+        }
+        if (detach(sessionId)) {
+            pendingSessions[sessionId]?.complete(InstallResult.UserActionRequired)
+        } else {
+            onUserActionUnavailable(sessionId)
+        }
+    }
+
+    private fun detach(sessionId: Int): Boolean {
+        val confirm = confirmBySession[sessionId] ?: return false
+        val plan = planBySession[sessionId] ?: return false
+        val label = labelBySession[sessionId] ?: notifier.labelFor(plan)
+        detachedSessions[sessionId] = plan.packageName
+        notifier.showPendingConfirmation(sessionId, plan.packageName, label, Intent(confirm))
+        return true
+    }
+
+    /** The user swiped the "tap to install" notification away. */
+    fun onNotificationDismissed(sessionId: Int) {
+        if (detachedSessions.remove(sessionId) == null) return
+        planBySession.remove(sessionId)
+        labelBySession.remove(sessionId)
+        confirmBySession.remove(sessionId)
+        runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
     }
 
     /** Called by [InstallStatusReceiver] when the system reports a session status. */
     fun onSessionStatus(sessionId: Int, status: Int, message: String?) {
         val deferred = pendingSessions[sessionId]
         val plan = planBySession[sessionId]
+        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val detachedPackage = detachedSessions.remove(sessionId)
+            if (deferred == null) {
+                planBySession.remove(sessionId)
+                labelBySession.remove(sessionId)
+            }
+            confirmBySession.remove(sessionId)
+            val pkg = plan?.packageName ?: detachedPackage
+            if (pkg != null) {
+                when (status) {
+                    PackageInstaller.STATUS_SUCCESS -> notifier.showResult(pkg, true, null)
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> notifier.cancel(pkg)
+                    else -> notifier.showResult(pkg, false, describeStatus(status, message))
+                }
+            }
+        }
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 // The receiver has shown the system dialog; keep waiting for the
@@ -185,7 +271,15 @@ class PackageInstallerSessionDelegate @Inject constructor(
     }
 
     companion object {
-        const val DEFAULT_TIMEOUT = 10 * 60_000L
+        /**
+         * How long one open confirmation dialog may hold the queue. After
+         * that the app moves to its own "tap to install" notification and
+         * "Update all" continues with the next app.
+         */
+        const val DEFAULT_TIMEOUT = 2 * 60_000L
+
+        /** Extra wait for a silent install that reported nothing yet. */
+        const val SILENT_INSTALL_TIMEOUT = 8 * 60_000L
     }
 }
 

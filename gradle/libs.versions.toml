@@ -23,8 +23,12 @@ androidxTestCore = "1.6.1"
 androidxTestJunit = "1.2.1"
 appcompat = "1.7.0"
 gson = "2.11.0"
+shizuku = "13.1.5"
 
 [libraries]
+# Shizuku (silent install without root)
+shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
+shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 # Core
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }

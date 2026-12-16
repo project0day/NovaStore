@@ -70,8 +70,62 @@ class SettingsViewModel @Inject constructor(
     private val rootAccessProvider: RootAccessProvider,
     private val settingsDataStore: SettingsDataStore,
     private val listDeviceProfiles: ListDeviceProfilesUseCase,
+    private val shizukuAccess: com.novastore.app.core.installer.ShizukuAccess,
     accountRepository: AccountRepository,
 ) : ViewModel() {
+
+    /** Live Shizuku status for the "Silent installation" row. */
+    val shizukuState: StateFlow<com.novastore.app.core.installer.ShizukuState> = shizukuAccess.state
+
+    /** Set when the user asked for Shizuku access: enable silent mode once it is granted. */
+    private var enableSilentWhenGranted = false
+
+    init {
+        shizukuAccess.start()
+        viewModelScope.launch {
+            shizukuAccess.state.collect { state ->
+                if (state == com.novastore.app.core.installer.ShizukuState.READY && enableSilentWhenGranted) {
+                    enableSilentWhenGranted = false
+                    enableSilentInstall()
+                }
+            }
+        }
+    }
+
+    fun refreshShizuku() {
+        shizukuAccess.refresh()
+    }
+
+    /** One tap: ask Shizuku for access, or turn on silent installs when it is ready. */
+    fun onShizukuAction() {
+        when (shizukuAccess.refresh()) {
+            com.novastore.app.core.installer.ShizukuState.PERMISSION_REQUIRED -> {
+                enableSilentWhenGranted = true
+                shizukuAccess.requestPermission()
+            }
+            com.novastore.app.core.installer.ShizukuState.READY -> enableSilentInstall()
+            com.novastore.app.core.installer.ShizukuState.NOT_RUNNING -> shizukuAccess.launchShizukuApp()
+            com.novastore.app.core.installer.ShizukuState.NOT_INSTALLED -> Unit
+        }
+    }
+
+    /**
+     * Silent installs need the configured mode instead of the always-asking
+     * standard installer: no confirmation step, and Shizuku (or root).
+     */
+    private fun enableSilentInstall() {
+        updateSettings { current ->
+            current.copy(
+                confirmBeforeInstallation = false,
+                installationMode = when (current.installationMode) {
+                    com.novastore.app.core.model.InstallationMode.STANDARD,
+                    com.novastore.app.core.model.InstallationMode.MANAGED,
+                    -> com.novastore.app.core.model.InstallationMode.AUTOMATIC
+                    else -> current.installationMode
+                },
+            )
+        }
+    }
 
     private val rootState = MutableStateFlow(RootAccessState.UNAVAILABLE)
     private val busy = MutableStateFlow(false)
@@ -339,7 +393,7 @@ class SettingsViewModel @Inject constructor(
             busy.value = true
             error.value = null
             when (val result = repositoriesRepository.add(name, url)) {
-                is AppResult.Failure -> error.value = "Could not load the repository: ${result.error.userMessage}"
+                is AppResult.Failure -> error.value = com.novastore.app.core.model.UserMessages.localize("Could not load the repository: ${result.error.userMessage}")
                 is AppResult.Success -> notice.value = "Repository added."
             }
             busy.value = false
@@ -351,7 +405,7 @@ class SettingsViewModel @Inject constructor(
             busy.value = true
             error.value = null
             when (val result = repositoriesRepository.refreshAll(force = true)) {
-                is AppResult.Failure -> error.value = result.error.userMessage
+                is AppResult.Failure -> error.value = result.error.localizedMessage
                 is AppResult.Success -> notice.value = "Repositories updated."
             }
             busy.value = false
@@ -362,7 +416,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             refreshingIds.value = refreshingIds.value + repositoryId
             when (val result = block()) {
-                is AppResult.Failure -> error.value = result.error.userMessage
+                is AppResult.Failure -> error.value = result.error.localizedMessage
                 is AppResult.Success -> Unit
             }
             refreshingIds.value = refreshingIds.value - repositoryId

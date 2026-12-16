@@ -10,4 +10,9 @@
     <string name="notification_update_all">Tout mettre à jour</string>
     <string name="links_browser_lost_app">Le navigateur n\'a pas indiqué quelle app ouvrir. Sur la page Play, utilisez Partager → Nova Store.</string>
     <string name="channel_scan">Vérification des mises à jour</string>
+    <string name="summary_updated">Mises à jour : %1$d</string>
+    <string name="summary_waiting_title">En attente de confirmation : %1$d</string>
+    <string name="summary_failed_title">Échecs de mise à jour : %1$d</string>
+    <string name="summary_waiting">%1$d en attente</string>
+    <string name="summary_failed">%1$d échec(s)</string>
 </resources>

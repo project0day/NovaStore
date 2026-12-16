@@ -7,6 +7,14 @@ package com.novastore.app.core.model
 sealed class NovaError(
     open val userMessage: String,
 ) {
+    /** [userMessage] in the user's language (plus the reason for failed installs). */
+    val localizedMessage: String
+        get() {
+            val base = UserMessages.localize(userMessage)
+            val detail = (this as? InstallationFailed)?.detail?.takeIf { it.isNotBlank() } ?: return base
+            return base.trimEnd('.') + ": " + UserMessages.localize(detail)
+        }
+
     data class Network(
         override val userMessage: String = "A network error occurred. Check your connection and try again.",
         val cause: Throwable? = null,

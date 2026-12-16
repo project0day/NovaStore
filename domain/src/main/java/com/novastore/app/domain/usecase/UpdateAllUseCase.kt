@@ -66,8 +66,13 @@ class UpdateAllUseCase @Inject constructor(
         val results = mutableListOf<ItemResult>()
         // DISCOVERY candidates are invitations to check, never to install —
         // "Update all" only touches confirmed (EXACT) updates.
+        // Ignored updates (whole app or one version) are never installed.
+        val ignored = settingsRepository.ignoredUpdates()
         val actionable = current.filter {
             it.confidence == com.novastore.app.core.model.UpdateConfidence.EXACT
+        }.filterNot { c ->
+            val pkg = c.installed.packageName
+            pkg in ignored || "$pkg@${c.available.versionCode}" in ignored
         }
         // Pipeline: up to PARALLEL_DOWNLOADS apps are prepared + downloaded
         // at the same time; verification + installation (which may show the

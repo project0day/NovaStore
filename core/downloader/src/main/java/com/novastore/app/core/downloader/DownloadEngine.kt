@@ -17,8 +17,15 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import com.novastore.app.core.model.SOURCE_PLAY
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import javax.inject.Singleton
 import kotlin.math.max
 import kotlin.math.min
@@ -86,8 +93,51 @@ class DownloadEngine @Inject constructor(
      */
     private val splitsByTask = ConcurrentHashMap<String, List<DownloadSplit>>()
 
+    /** External keep-alive holds (e.g. "Update all" while it verifies/installs). */
+    private val keepAliveHolds = ConcurrentHashMap.newKeySet<String>()
+
+    /** Tasks whose server refused parallel ranges: single connection from now on. */
+    private val noSegmentTasks = ConcurrentHashMap.newKeySet<Long>()
+
+    /**
+     * Downloads use HTTP/1.1 so parallel segments really open separate TCP
+     * connections (HTTP/2 would multiplex them over one throttled socket).
+     */
+    private val segmentClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+            .connectionPool(okhttp3.ConnectionPool(MAX_SEGMENTS * 3, 1, java.util.concurrent.TimeUnit.MINUTES))
+            .build()
+    }
+
     init {
         liveProgress.tryEmit(emptyMap())
+    }
+
+    override fun acquireKeepAlive(tag: String) {
+        keepAliveHolds += tag
+        ensureBackgroundWorker()
+    }
+
+    override fun releaseKeepAlive(tag: String) {
+        keepAliveHolds -= tag
+    }
+
+    /**
+     * Starts the foreground download worker: without it Android freezes or
+     * kills Nova Store a few seconds after it is minimized and downloads
+     * stall. KEEP: a running worker simply keeps going.
+     */
+    private fun ensureBackgroundWorker() {
+        runCatching {
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
+                DownloadWorker.UNIQUE_WORK_NAME,
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<DownloadWorker>()
+                    .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .build(),
+            )
+        }
     }
 
     // ------------------------------------------------------------------
@@ -104,6 +154,7 @@ class DownloadEngine @Inject constructor(
                 STATE_FAILED -> downloadDao.updateProgress(existing.taskId, STATE_QUEUED, existing.downloadedBytes, now(), null, 0)
             }
             kickQueue()
+            ensureBackgroundWorker()
             return@withContext existing.taskId
         }
 
@@ -131,6 +182,7 @@ class DownloadEngine @Inject constructor(
             ),
         )
         kickQueue()
+        ensureBackgroundWorker()
         id
     }
 
@@ -143,6 +195,7 @@ class DownloadEngine @Inject constructor(
             downloadDao.updateState(it.taskId, STATE_QUEUED, now())
             control.remove(it.taskId)
             kickQueue()
+            ensureBackgroundWorker()
         }
     }
 
@@ -161,7 +214,9 @@ class DownloadEngine @Inject constructor(
             cleanupPartFile(it)
             cleanupSplitFiles(it)
             control.remove(it.taskId)
+            noSegmentTasks.remove(it.taskId)
             kickQueue()
+            ensureBackgroundWorker()
         }
     }
 
@@ -237,10 +292,14 @@ class DownloadEngine @Inject constructor(
 
     /** True when the queue has work to do (used by the background worker). */
     suspend fun hasPendingWork(): Boolean {
+        if (keepAliveHolds.isNotEmpty()) return true
         val active = activeJobs.isNotEmpty()
         val queued = downloadDao.activeTasks().any { it.state == STATE_QUEUED }
         return active || queued
     }
+
+    /** True while an external pipeline (e.g. "Update all") holds the service. */
+    fun isHeldAlive(): Boolean = keepAliveHolds.isNotEmpty()
 
     override suspend fun clearCompleted(): Int = withContext(dispatcherProvider.io) {
         val rows = downloadDao.completedTasks()
@@ -340,9 +399,28 @@ class DownloadEngine @Inject constructor(
 
         try {
             var bytesSoFar: Long
-            var total: Long?
+            var total: Long? = null
 
-            if (baseAlreadyFinal) {
+            val segmented = if (!baseAlreadyFinal && !partFile.exists() && segmentationAllowed(entity)) {
+                downloadSegmented(taskId, entity, partFile, splitsTotal)
+            } else {
+                SegmentOutcome.Skipped
+            }
+
+            if (segmented is SegmentOutcome.Stopped) {
+                return
+            } else if (segmented is SegmentOutcome.Done) {
+                bytesSoFar = segmented.bytes
+                total = segmented.bytes
+                if (!looksLikeZipContainer(partFile)) {
+                    partFile.delete()
+                    throw IOException("Downloaded file is not a valid package (no ZIP header)")
+                }
+                if (finalFile.exists()) finalFile.delete()
+                if (!partFile.renameTo(finalFile)) {
+                    throw IOException("Could not finalize the downloaded file")
+                }
+            } else if (baseAlreadyFinal) {
                 bytesSoFar = finalFile.length()
                 total = entity.size?.takeIf { it > 0 } ?: bytesSoFar
                 downloadDao.updateProgress(taskId, STATE_DOWNLOADING, bytesSoFar, now(), null, entity.attempts)
@@ -480,6 +558,11 @@ class DownloadEngine @Inject constructor(
             publishProgress(taskId, done, withSplits(total, splitsTotal), null, null)
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
+            if (t is PauseRequested) {
+                val bytes = liveProgress.replayCache.firstOrNull()?.get(taskId)?.downloadedBytes ?: 0L
+                downloadDao.updateProgress(taskId, STATE_PAUSED, bytes, now(), null, entity.attempts)
+                return
+            }
             val attempts = (getEntity(taskId)?.attempts ?: 0) + 1
             if (attempts >= MAX_ATTEMPTS) {
                 markFailed(taskId, t.message ?: NovaError.DownloadFailed().userMessage)
@@ -496,10 +579,12 @@ class DownloadEngine @Inject constructor(
     }
 
     /**
-     * Downloads each split sequentially into the base file's directory as
-     * "<pkg>_<vc>_<split name>". Already present splits are skipped, so a
-     * retry after a partial split download only fetches what is missing.
-     * Returns the number of split bytes on disk after the call.
+     * Downloads the splits into the base file's directory as
+     * "<pkg>_<vc>_<split name>", [SPLIT_PARALLELISM] at a time (Play apps
+     * ship 3–10 splits: fetching them one after another wasted most of the
+     * line). Progress, speed and ETA stream live; pause and cancel are
+     * honoured mid-file. Already present splits are skipped, so a retry only
+     * fetches what is missing. Returns the split bytes on disk.
      */
     private suspend fun downloadSplits(
         taskId: Long,
@@ -511,43 +596,299 @@ class DownloadEngine @Inject constructor(
         if (splits.isEmpty()) return 0L
         val splitsTotal = splits.sumOf { it.size ?: 0L }
         val total = withSplits(baseTotal, splitsTotal)
-        var cumulative = baseBytes
+        val cumulative = AtomicLong(baseBytes)
         val parent = File(entity.localPath).parentFile
+        val reporter = ProgressReporter(taskId, entity.attempts, cumulative, total)
+        val gate = Semaphore(SPLIT_PARALLELISM)
 
-        for (split in splits) {
-            if (control[taskId] == Control.CANCEL) {
-                throw IOException("Download cancelled")
-            }
-            val target = File(parent, splitFileName(entity.packageName, entity.versionCode, split.name))
-            if (target.exists() && target.length() > 0) {
-                cumulative += target.length()
-                continue
-            }
-            val part = File(target.absolutePath + PART_SUFFIX)
-            part.parentFile?.mkdirs()
-            part.delete()
-
-            val request = Request.Builder().url(split.url).build()
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("Split ${split.name}: HTTP ${response.code}")
-                val body = response.body ?: throw IOException("Split ${split.name}: empty body")
-                FileOutputStream(part).use { output ->
-                    body.byteStream().copyTo(output, BUFFER_SIZE)
-                    output.flush()
+        coroutineScope {
+            splits.map { split ->
+                launch(dispatcherProvider.io) {
+                    gate.withPermit { fetchSplit(taskId, entity, split, parent, cumulative, reporter) }
                 }
-                if (part.length() == 0L) throw IOException("Split ${split.name} is empty")
-                if (!looksLikeZipContainer(part)) {
-                    part.delete()
-                    throw IOException("Split ${split.name} is not a valid APK (no ZIP header)")
-                }
-                if (target.exists()) target.delete()
-                if (!part.renameTo(target)) throw IOException("Could not finalize split ${split.name}")
             }
-            cumulative += target.length()
-            downloadDao.updateProgress(taskId, STATE_DOWNLOADING, cumulative, now(), null, entity.attempts)
-            publishProgress(taskId, cumulative, total, null, null)
         }
-        return cumulative - baseBytes
+        when (control[taskId]) {
+            Control.PAUSE -> throw PauseRequested()
+            Control.CANCEL -> throw IOException("Download cancelled")
+            else -> Unit
+        }
+        reporter.tick(force = true)
+        return cumulative.get() - baseBytes
+    }
+
+    private suspend fun fetchSplit(
+        taskId: Long,
+        entity: DownloadEntity,
+        split: DownloadSplit,
+        parent: File?,
+        cumulative: AtomicLong,
+        reporter: ProgressReporter,
+    ) {
+        if (isStopRequested(taskId)) return
+        val target = File(parent, splitFileName(entity.packageName, entity.versionCode, split.name))
+        if (target.exists() && target.length() > 0) {
+            cumulative.addAndGet(target.length())
+            return
+        }
+        val part = File(target.absolutePath + PART_SUFFIX)
+        part.parentFile?.mkdirs()
+        part.delete()
+
+        val request = Request.Builder().url(split.url).build()
+        okHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Split ${split.name}: HTTP ${response.code}")
+            val body = response.body ?: throw IOException("Split ${split.name}: empty body")
+            FileOutputStream(part).use { output ->
+                val input = body.byteStream()
+                val buffer = ByteArray(BUFFER_SIZE)
+                while (true) {
+                    if (isStopRequested(taskId)) return
+                    coroutineContext.ensureActive()
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    output.write(buffer, 0, read)
+                    cumulative.addAndGet(read.toLong())
+                    reporter.tick()
+                }
+                output.flush()
+            }
+            if (part.length() == 0L) throw IOException("Split ${split.name} is empty")
+            if (!looksLikeZipContainer(part)) {
+                part.delete()
+                throw IOException("Split ${split.name} is not a valid APK (no ZIP header)")
+            }
+            if (target.exists()) target.delete()
+            if (!part.renameTo(target)) throw IOException("Could not finalize split ${split.name}")
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Multi-connection (segmented) download
+    // ------------------------------------------------------------------
+
+    private sealed interface SegmentOutcome {
+        /** Not applicable: use the single-connection path. */
+        data object Skipped : SegmentOutcome
+        /** Paused / cancelled / failed for good — state already written. */
+        data object Stopped : SegmentOutcome
+        /** The whole file is in the .part file. */
+        data class Done(val bytes: Long) : SegmentOutcome
+    }
+
+    /** The server answered a range request with something other than 206. */
+    private class SegmentsRefused(message: String) : IOException(message)
+
+    /** Pause requested while splits were downloading. */
+    private class PauseRequested : IOException("Paused")
+
+    /**
+     * Google Play delivery URLs are handed out per download and must not be
+     * hammered with parallel ranges; every other host (GitHub, F-Droid,
+     * mirrors) gets several connections. A server that refuses once is
+     * remembered and served over one connection afterwards.
+     */
+    private fun segmentationAllowed(entity: DownloadEntity): Boolean =
+        entity.source != SOURCE_PLAY && entity.taskId !in noSegmentTasks
+
+    private fun isStopRequested(taskId: Long): Boolean =
+        control[taskId] == Control.PAUSE || control[taskId] == Control.CANCEL
+
+    /**
+     * Downloads a large file over [MAX_SEGMENTS] parallel HTTP ranges, each
+     * into its own "<part>.segN" file, so an interrupted download resumes
+     * every segment where it stopped. Segments are then joined in place
+     * (appended to segment 0) — peak disk use stays near the file size.
+     */
+    private suspend fun downloadSegmented(
+        taskId: Long,
+        entity: DownloadEntity,
+        partFile: File,
+        splitsTotal: Long,
+    ): SegmentOutcome {
+        val meta = File(partFile.path + META_SUFFIX)
+        var total = if (meta.exists()) runCatching { meta.readText().trim().toLong() }.getOrNull() else null
+        if (total == null) {
+            total = probeRangeTotal(entity.url) ?: return SegmentOutcome.Skipped
+            if (total < MIN_SEGMENTED_SIZE) return SegmentOutcome.Skipped
+            if (!hasFreeSpace(total + total / segmentCount(total) + splitsTotal + STORAGE_HEADROOM)) {
+                markFailed(taskId, NovaError.InsufficientStorage.userMessage)
+                return SegmentOutcome.Stopped
+            }
+            partFile.parentFile?.mkdirs()
+            meta.writeText(total.toString())
+        }
+        val count = segmentCount(total)
+        val segmentLength = total / count
+        val ranges = (0 until count).map { i ->
+            val start = i * segmentLength
+            val end = if (i == count - 1) total - 1 else start + segmentLength - 1
+            start to end
+        }
+        val files = ranges.indices.map { File(partFile.path + ".seg$it") }
+        val downloaded = AtomicLong(files.sumOf { if (it.exists()) it.length() else 0L })
+        val progressTotal = withSplits(total, splitsTotal)
+        val reporter = ProgressReporter(taskId, entity.attempts, downloaded, progressTotal)
+        reporter.tick(force = true)
+
+        try {
+            coroutineScope {
+                ranges.forEachIndexed { index, (start, end) ->
+                    launch(dispatcherProvider.io) {
+                        fetchSegment(taskId, entity.url, files[index], start, end, downloaded, reporter)
+                    }
+                }
+            }
+        } catch (refused: SegmentsRefused) {
+            noSegmentTasks += taskId
+            files.forEach { it.delete() }
+            meta.delete()
+            return SegmentOutcome.Skipped
+        }
+
+        when (control[taskId]) {
+            Control.PAUSE -> {
+                downloadDao.updateProgress(taskId, STATE_PAUSED, downloaded.get(), now(), null, entity.attempts)
+                control.remove(taskId)
+                return SegmentOutcome.Stopped
+            }
+            Control.CANCEL -> {
+                files.forEach { it.delete() }
+                meta.delete()
+                downloadDao.updateProgress(taskId, STATE_CANCELLED, 0, now(), null, entity.attempts)
+                control.remove(taskId)
+                return SegmentOutcome.Stopped
+            }
+            else -> Unit
+        }
+
+        // Join: append segments 1..N to segment 0, deleting each right away.
+        val head = files.first()
+        FileOutputStream(head, true).channel.use { out ->
+            for (file in files.drop(1)) {
+                java.io.FileInputStream(file).channel.use { input ->
+                    var position = 0L
+                    val size = input.size()
+                    while (position < size) {
+                        position += input.transferTo(position, size - position, out)
+                    }
+                }
+                file.delete()
+            }
+        }
+        if (head.length() != total) {
+            files.forEach { it.delete() }
+            meta.delete()
+            throw IOException("Downloaded size mismatch (${head.length()} of $total bytes)")
+        }
+        if (partFile.exists()) partFile.delete()
+        if (!head.renameTo(partFile)) throw IOException("Could not finalize the downloaded file")
+        meta.delete()
+        return SegmentOutcome.Done(total)
+    }
+
+    private suspend fun fetchSegment(
+        taskId: Long,
+        url: String,
+        file: File,
+        start: Long,
+        end: Long,
+        downloaded: AtomicLong,
+        reporter: ProgressReporter,
+    ) {
+        val length = end - start + 1
+        var have = if (file.exists()) file.length() else 0L
+        if (have > length) {
+            downloaded.addAndGet(-have)
+            file.delete()
+            have = 0L
+        }
+        if (have == length) return
+
+        val request = Request.Builder()
+            .url(url)
+            .header("Range", "bytes=${start + have}-$end")
+            .build()
+        segmentClient.newCall(request).execute().use { response ->
+            if (response.code != 206) throw SegmentsRefused("HTTP ${response.code} for a range request")
+            val body = response.body ?: throw IOException("Empty response body")
+            FileOutputStream(file, true).use { output ->
+                val input = body.byteStream()
+                val buffer = ByteArray(BUFFER_SIZE)
+                while (have < length) {
+                    if (isStopRequested(taskId)) return
+                    coroutineContext.ensureActive()
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    val usable = min(read.toLong(), length - have).toInt()
+                    output.write(buffer, 0, usable)
+                    have += usable
+                    downloaded.addAndGet(usable.toLong())
+                    reporter.tick()
+                }
+                output.flush()
+            }
+        }
+        if (have < length) throw IOException("Connection closed early (segment at $start)")
+    }
+
+    /**
+     * One-byte range probe: returns the full size when the server serves
+     * byte ranges of a binary file, null otherwise (single connection then).
+     */
+    private fun probeRangeTotal(url: String): Long? = runCatching {
+        val request = Request.Builder().url(url).header("Range", "bytes=0-0").build()
+        segmentClient.newCall(request).execute().use { response ->
+            if (response.code != 206) return@use null
+            val type = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase()
+            if (type != null && type in TEXT_CONTENT_TYPES) return@use null
+            response.header("Content-Range")
+                ?.substringAfterLast('/')
+                ?.trim()
+                ?.toLongOrNull()
+                ?.takeIf { it > 0 }
+        }
+    }.getOrNull()
+
+    private fun segmentCount(total: Long): Int =
+        (total / SEGMENT_TARGET_SIZE).toInt().coerceIn(2, MAX_SEGMENTS)
+
+    /**
+     * Throttled progress publisher shared by parallel connections: live
+     * progress + speed + ETA for the UI and notification, plus the
+     * persisted byte count, at most every [DB_UPDATE_MS].
+     */
+    private inner class ProgressReporter(
+        private val taskId: Long,
+        private val attempts: Int,
+        private val counter: AtomicLong,
+        private val total: Long?,
+    ) {
+        private var lastUpdate = 0L
+        private var windowStart = now()
+        private var windowBytes = counter.get()
+        private var speed: Long? = null
+
+        suspend fun tick(force: Boolean = false) {
+            val time = now()
+            val (current, speedSnapshot) = synchronized(this) {
+                if (!force && time - lastUpdate < DB_UPDATE_MS) return
+                lastUpdate = time
+                val bytes = counter.get()
+                val elapsed = time - windowStart
+                if (elapsed >= SPEED_WINDOW_MS) {
+                    speed = ((bytes - windowBytes) * 1000 / elapsed).coerceAtLeast(0)
+                    windowStart = time
+                    windowBytes = bytes
+                }
+                bytes to speed
+            }
+            val eta = if (total != null && total > current && speedSnapshot != null && speedSnapshot > 0) {
+                (total - current) * 1000 / speedSnapshot
+            } else null
+            publishProgress(taskId, current, total, speedSnapshot, eta)
+            downloadDao.updateProgress(taskId, STATE_DOWNLOADING, current, time, null, attempts)
+        }
     }
 
     // ------------------------------------------------------------------
@@ -579,8 +920,13 @@ class DownloadEngine @Inject constructor(
         downloadDao.updateProgress(taskId, STATE_FAILED, 0, now(), message, MAX_ATTEMPTS)
     }
 
+    /** Deletes the .part file plus any parallel-segment files and their size marker. */
     private fun cleanupPartFile(entity: DownloadEntity) {
-        File(entity.localPath + PART_SUFFIX).delete()
+        val part = File(entity.localPath + PART_SUFFIX)
+        part.delete()
+        part.parentFile
+            ?.listFiles { file -> file.name.startsWith(part.name + ".") }
+            ?.forEach { it.delete() }
     }
 
     /** Deletes split files and their .part siblings of one download. */
@@ -638,6 +984,12 @@ class DownloadEngine @Inject constructor(
     companion object {
         const val DOWNLOAD_DIR = "downloads"
         private const val PART_SUFFIX = ".part"
+        private const val META_SUFFIX = ".meta"
+        /** Files from this size on use parallel connections. */
+        private const val MIN_SEGMENTED_SIZE = 8L * 1024 * 1024
+        private const val SEGMENT_TARGET_SIZE = 8L * 1024 * 1024
+        private const val MAX_SEGMENTS = 4
+        private const val SPLIT_PARALLELISM = 3
         private const val BUFFER_SIZE = 64 * 1024
         private const val QUEUE_POLL_MS = 500L
         private const val NETWORK_POLL_MS = 3_000L

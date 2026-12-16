@@ -167,7 +167,7 @@ class AppDetailsViewModel @Inject constructor(
             val installed = installedAppsRepository.refresh(pkg)
             when (val result = getAppDetails(pkg)) {
                 is AppResult.Success -> state.update { resolve(it.copy(details = result.value, installed = installed)) }
-                is AppResult.Failure -> state.update { it.copy(installed = installed, error = result.error.userMessage, errorRes = null) }
+                is AppResult.Failure -> state.update { it.copy(installed = installed, error = result.error.localizedMessage, errorRes = null) }
             }
             state.update { it.copy(loading = false) }
             // Synthetic GitHub/GitLab release apps have no Play review feed.
@@ -230,19 +230,26 @@ class AppDetailsViewModel @Inject constructor(
 
             val file = when (val download = downloadUpdate(candidate)) {
                 is AppResult.Failure -> {
-                    return@launch fail(download.error.userMessage)
+                    android.util.Log.w("NovaInstall", "download failed: ${download.error}")
+                    return@launch fail(download.error.localizedMessage)
                 }
                 is AppResult.Success -> download.value
             }
             val verified = when (val verification = verifyArtifact(candidate, file)) {
-                is AppResult.Failure -> return@launch fail(verification.error.userMessage)
+                is AppResult.Failure -> {
+                    android.util.Log.w("NovaInstall", "verification failed: ${verification.error}")
+                    return@launch fail(verification.error.localizedMessage)
+                }
                 is AppResult.Success -> verification.value
             }
 
             val settings = settingsRepository.settings.first()
             val mode = if (settings.confirmBeforeInstallation) InstallationMode.STANDARD else settings.installationMode
             when (val install = installPackage(verified.plan, mode)) {
-                is AppResult.Failure -> return@launch fail(install.error.userMessage)
+                is AppResult.Failure -> {
+                    android.util.Log.w("NovaInstall", "install failed: ${install.error}")
+                    return@launch fail(install.error.localizedMessage)
+                }
                 is AppResult.Success -> {
                     val notice = when (install.value) {
                         is InstallResult.Success -> {
@@ -367,7 +374,7 @@ class AppDetailsViewModel @Inject constructor(
         val pkg = packageName ?: return
         viewModelScope.launch {
             when (val result = installedAppsRepository.uninstall(pkg)) {
-                is AppResult.Failure -> state.update { it.copy(error = result.error.userMessage) }
+                is AppResult.Failure -> state.update { it.copy(error = result.error.localizedMessage) }
                 is AppResult.Success -> state.update { it.copy(notice = DetailsNotice.UninstallStarted) }
             }
         }
@@ -378,7 +385,7 @@ class AppDetailsViewModel @Inject constructor(
         val pkg = packageName ?: return
         viewModelScope.launch {
             when (val result = installedAppsRepository.openApp(pkg)) {
-                is AppResult.Failure -> state.update { it.copy(error = result.error.userMessage) }
+                is AppResult.Failure -> state.update { it.copy(error = result.error.localizedMessage) }
                 is AppResult.Success -> Unit
             }
         }
@@ -389,7 +396,7 @@ class AppDetailsViewModel @Inject constructor(
         val pkg = packageName ?: return
         viewModelScope.launch {
             when (val result = installedAppsRepository.openAppSettings(pkg)) {
-                is AppResult.Failure -> state.update { it.copy(error = result.error.userMessage) }
+                is AppResult.Failure -> state.update { it.copy(error = result.error.localizedMessage) }
                 is AppResult.Success -> Unit
             }
         }

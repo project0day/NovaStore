@@ -216,7 +216,7 @@ class HomeViewModel @Inject constructor(
             refreshing.value = false
             viewModelScope.launch {
                 when (val result = checkForUpdates.invoke(forceRefresh)) {
-                    is AppResult.Failure -> error.value = result.error.userMessage
+                    is AppResult.Failure -> error.value = result.error.localizedMessage
                     is AppResult.Success<*> -> error.value = null
                 }
             }

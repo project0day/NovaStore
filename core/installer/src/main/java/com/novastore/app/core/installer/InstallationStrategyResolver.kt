@@ -10,15 +10,17 @@ import javax.inject.Singleton
 /**
  * Chooses the installation strategy for the user's configured mode.
  *
- * AUTOMATIC: root when actually available, otherwise standard.
- * ROOT (explicit): never silently falls back — unavailability is an error
- * with a clear reason (prompt #35).
+ * AUTOMATIC: root when actually available, then Shizuku when running and
+ * allowed (both silent), otherwise standard.
+ * ROOT / SHIZUKU (explicit): never silently fall back — unavailability is
+ * an error with a clear reason (prompt #35).
  */
 @Singleton
 class InstallationStrategyResolver @Inject constructor(
     private val standard: StandardInstallationStrategy,
     private val root: RootInstallationStrategy,
     private val managed: ManagedDeviceInstallationStrategy,
+    private val shizuku: ShizukuInstallationStrategy,
     private val rootAccessProvider: RootAccessProvider,
 ) {
     suspend fun resolve(mode: InstallationMode): AppResult<InstallationStrategy> = when (mode) {
@@ -33,24 +35,26 @@ class InstallationStrategyResolver @Inject constructor(
             }
         }
 
-        InstallationMode.MANAGED -> {
-            if (managed.isAvailable()) {
-                AppResult.success(managed)
-            } else {
-                AppResult.failure(
-                    NovaError.InstallationFailed(
-                        detail = "Managed installation requires Device Owner mode, which is not active on this device.",
-                    ),
-                )
-            }
+        // Shizuku stopped (reboot) or removed: the standard installer still
+        // works — with Android's own confirmation, so nothing is bypassed.
+        InstallationMode.SHIZUKU -> {
+            if (shizuku.isAvailable()) AppResult.success(shizuku) else AppResult.success(standard)
         }
 
-        InstallationMode.AUTOMATIC -> {
-            if (rootAccessProvider.currentState() == RootAccessState.AUTHORIZED || root.isAvailable()) {
-                AppResult.success(root)
-            } else {
-                AppResult.success(standard)
-            }
+        // Device Owner is an enterprise-only setup; on a normal phone the
+        // standard installer (with Android's confirmation) takes over
+        // instead of refusing every install.
+        InstallationMode.MANAGED -> {
+            if (managed.isAvailable()) AppResult.success(managed) else AppResult.success(standard)
+        }
+
+        InstallationMode.AUTOMATIC -> when {
+            // Only an already-granted root is used silently here; probing `su`
+            // would pop a root prompt on every install.
+            rootAccessProvider.currentState() == RootAccessState.AUTHORIZED -> AppResult.success(root)
+            shizuku.isAvailable() -> AppResult.success(shizuku)
+            root.isAvailable() -> AppResult.success(root)
+            else -> AppResult.success(standard)
         }
     }
 }

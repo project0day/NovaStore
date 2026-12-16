@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dl_preparing_title">Préparation des téléchargements…</string>
+    <string name="dl_installing_title">Installation des mises à jour…</string>
+    <string name="dl_many_title">Téléchargement de %1$d applications</string>
+    <string name="dl_waiting">En attente…</string>
+    <string name="dl_speed">%1$s/s</string>
+    <string name="dl_left">%1$s restantes</string>
+</resources>

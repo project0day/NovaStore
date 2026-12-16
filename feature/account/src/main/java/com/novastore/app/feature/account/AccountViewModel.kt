@@ -121,7 +121,7 @@ class AccountViewModel @Inject constructor(
             try {
                 block()
             } catch (e: PlayStoreException) {
-                error.value = e.error.userMessage
+                error.value = e.error.localizedMessage
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 error.value = t.message ?: "Sign-in failed."

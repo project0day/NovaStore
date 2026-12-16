@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dl_preparing_title">Подготовка загрузок…</string>
+    <string name="dl_installing_title">Установка обновлений…</string>
+    <string name="dl_many_title">Загрузка приложений: %1$d</string>
+    <string name="dl_waiting">В очереди…</string>
+    <string name="dl_speed">%1$s/с</string>
+    <string name="dl_left">осталось %1$s</string>
+</resources>
