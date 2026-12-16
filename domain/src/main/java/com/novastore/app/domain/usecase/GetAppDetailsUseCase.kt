@@ -10,4 +10,8 @@ class GetAppDetailsUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(packageName: String): AppResult<RemoteAppDetails?> =
         catalogRepository.getAppDetails(packageName)
+
+    /** Ever more complete pages; the last emission is final. */
+    fun progressive(packageName: String): kotlinx.coroutines.flow.Flow<RemoteAppDetails?> =
+        catalogRepository.appDetailsProgressive(packageName)
 }

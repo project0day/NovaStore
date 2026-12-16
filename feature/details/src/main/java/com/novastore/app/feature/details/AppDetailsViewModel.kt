@@ -28,6 +28,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -83,6 +84,11 @@ data class AppDetailsUiState(
     val reviewsLoading: Boolean = false,
     /** What the list showed for this app — instant header while loading. */
     val preview: com.novastore.app.core.model.RemoteApp? = null,
+    /**
+     * The page is on screen but more is still arriving (Google Play rating,
+     * screenshots, mirror versions): empty blocks show placeholders, not gaps.
+     */
+    val enriching: Boolean = false,
 ) {
     val isInstalled: Boolean get() = installed != null
     val updateAvailable: Boolean get() = action == DetailsAction.UPDATE
@@ -145,17 +151,21 @@ class AppDetailsViewModel @Inject constructor(
         viewModelScope.launch { settingsDataStore.setFavorite(entry, !isFavorite.value) }
     }
 
+    private var loadJob: kotlinx.coroutines.Job? = null
+
     fun load(pkg: String) {
-        if (packageName == pkg && state.value.details != null) {
+        if (packageName == pkg && (state.value.details != null || loadJob?.isActive == true)) {
             packageFlow.value = pkg
             return
         }
         packageName = pkg
         packageFlow.value = pkg
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             state.update {
                 it.copy(
                     loading = true,
+                    enriching = true,
                     error = null,
                     errorRes = null,
                     reviews = emptyList(),
@@ -164,16 +174,26 @@ class AppDetailsViewModel @Inject constructor(
                     details = null,
                 )
             }
-            val installed = installedAppsRepository.refresh(pkg)
-            when (val result = getAppDetails(pkg)) {
-                is AppResult.Success -> state.update { resolve(it.copy(details = result.value, installed = installed)) }
-                is AppResult.Failure -> state.update { it.copy(installed = installed, error = result.error.localizedMessage, errorRes = null) }
-            }
-            state.update { it.copy(loading = false) }
+            // Everything starts at once: reviews no longer wait for the page.
             // Synthetic GitHub/GitLab release apps have no Play review feed.
             if (!pkg.startsWith("github.") && !pkg.startsWith("gitlab.")) {
                 loadReviews(pkg)
             }
+            val installedLookup = async { installedAppsRepository.refresh(pkg) }
+            try {
+                getAppDetails.progressive(pkg).collect { details ->
+                    val installed = installedLookup.await()
+                    state.update {
+                        resolve(it.copy(details = details ?: it.details, installed = installed, loading = details == null && it.details == null))
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                state.update { it.copy(error = t.message ?: t::class.simpleName) }
+            }
+            val installed = installedLookup.await()
+            state.update { resolve(it.copy(installed = installed, loading = false, enriching = false)) }
         }
     }
 

@@ -65,8 +65,8 @@ class GitLabClient @Inject constructor(
 
     private fun fetchSearch(query: String): List<RemoteApp> {
         val projects = getJsonArray(
-            "$API/projects?search=${urlEncode(query)}&simple=true&order_by=last_activity_at" +
-                "&sort=desc&per_page=15",
+            "$API/projects?search=${urlEncode(query)}&topic=android&simple=true&order_by=star_count" +
+                "&sort=desc&per_page=20",
         ) ?: return emptyList()
         val apps = mutableListOf<RemoteApp>()
         for (i in 0 until projects.length()) {
@@ -251,7 +251,7 @@ class GitLabClient @Inject constructor(
     private companion object {
         const val API = "https://gitlab.com/api/v4"
         const val NOVA_UA = "NovaStore/5.0 (Android app catalog client)"
-        const val MIN_STARS = 30
+        const val MIN_STARS = 2
         const val SEARCH_LIMIT = 10
         const val VERSIONS_LIMIT = 12
         const val SEARCH_TTL = 10 * 60 * 1000L

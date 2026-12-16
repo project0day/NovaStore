@@ -1,0 +1,2 @@
+<p>Nova Store installs and updates apps from Google Play (anonymously), F-Droid repositories and GitHub releases.</p>
+<ul><li>Background updates: tap Update all and leave the app.</li><li>Fast segmented downloads.</li><li>Silent installs and updates where Android allows it.</li><li>Signature checks for every update.</li></ul>

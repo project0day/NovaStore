@@ -1,0 +1,8 @@
+<p>A privacy-focused Android browser built entirely in Kotlin with System WebView. No proprietary rendering engines, no telemetry, no bloatware.</p>
+<ul>
+<li>Built-in ad and tracker blocker.</li>
+<li>Private tabs that leave no history.</li>
+<li>Built-in VPN.</li>
+<li>Password vault.</li>
+<li>Themes.</li>
+</ul>

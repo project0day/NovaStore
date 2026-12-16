@@ -1,0 +1,2 @@
+<p>Nova Store installe et met à jour des applications depuis Google Play (anonymement), les dépôts F-Droid et les versions GitHub.</p>
+<ul><li>Mises à jour en arrière-plan.</li><li>Téléchargements rapides.</li><li>Vérification de la signature à chaque mise à jour.</li></ul>

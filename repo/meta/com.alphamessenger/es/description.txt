@@ -1,0 +1,10 @@
+<p>Alpha es una mensajería privada sin número de teléfono, sin servidor de cuentas y sin intermediarios. Tu cuenta es un par de claves creado en tu teléfono.</p>
+<ul>
+<li>Cifrado de extremo a extremo en todo con MLS (RFC 9420): chats, grupos y canales.</li>
+<li>Los mensajes viajan por los relés Nostr que elijas y los archivos por servidores Blossom: solo ven texto cifrado.</li>
+<li>Tor integrado; los chats secretos siempre lo usan.</li>
+<li>Grupos, canales, reacciones, encuestas, notas de voz y vídeo, llamadas de voz y vídeo.</li>
+<li>Chats secretos, mensajes temporales, bloqueo con PIN o huella.</li>
+<li>Sin anuncios, sin rastreadores, sin push de Google.</li>
+</ul>
+<p>Código abierto bajo la licencia AGPL-3.0.</p>

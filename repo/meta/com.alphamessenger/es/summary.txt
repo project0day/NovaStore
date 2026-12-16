@@ -1,0 +1,1 @@
+Mensajería privada sin número de teléfono: cifrado MLS sobre Nostr, Tor integrado

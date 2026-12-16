@@ -17,6 +17,13 @@ class SearchAppsUseCase @Inject constructor(
         return catalogRepository.search(trimmed)
     }
 
+    /** All sources, merged and re-emitted as each one answers. */
+    fun progressive(query: String): kotlinx.coroutines.flow.Flow<List<RemoteApp>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return catalogRepository.searchProgressive(trimmed)
+    }
+
     /** Local-catalog results only — shown instantly while the network sources run. */
     suspend fun local(query: String): List<RemoteApp> {
         val trimmed = query.trim()

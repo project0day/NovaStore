@@ -13,6 +13,13 @@ import kotlinx.coroutines.flow.Flow
 interface CatalogRepository {
     suspend fun search(query: String): AppResult<List<RemoteApp>>
 
+    /**
+     * Search that emits the merged list again each time a source answers
+     * (local catalog first, then Play, GitHub, …). Completes when all are done.
+     */
+    fun searchProgressive(query: String): kotlinx.coroutines.flow.Flow<List<RemoteApp>> =
+        kotlinx.coroutines.flow.flow { (search(query) as? AppResult.Success)?.let { emit(it.value) } }
+
     /** Instant search over the locally cached repository catalog only (no network). */
     suspend fun searchLocal(query: String): List<RemoteApp>
 
@@ -37,6 +44,14 @@ interface CatalogRepository {
      */
     suspend fun resolveStoreLink(raw: String): com.novastore.app.core.model.StoreLink?
     suspend fun getAppDetails(packageName: String): AppResult<RemoteAppDetails?>
+
+    /**
+     * The details page in stages: each emission is a more complete page (local
+     * catalog first, then Google Play, then mirror versions); the last one is
+     * final. The default emits only the final page.
+     */
+    fun appDetailsProgressive(packageName: String): kotlinx.coroutines.flow.Flow<RemoteAppDetails?> =
+        kotlinx.coroutines.flow.flow { emit((getAppDetails(packageName) as? AppResult.Success)?.value) }
 
     /**
      * Real user reviews of one app, read anonymously from the public Play

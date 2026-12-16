@@ -273,6 +273,7 @@ class RepositoriesRepositoryImpl @Inject constructor(
                 source = source,
                 addedAt = app.added,
                 lastUpdatedAt = app.lastUpdated,
+                screenshots = app.screenshots.takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR),
             )
         }
         val versions = parsed.versions.map { version ->

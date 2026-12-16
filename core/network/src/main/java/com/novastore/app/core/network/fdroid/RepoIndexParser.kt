@@ -20,6 +20,8 @@ data class ParsedApp(
     val changelog: String?,
     val added: Long?,
     val lastUpdated: Long?,
+    /** Phone screenshot URLs, best-matching locale first choice; empty when none declared. */
+    val screenshots: List<String> = emptyList(),
 )
 
 /** One downloadable version (APK) parsed from a repository index. */
@@ -183,9 +185,11 @@ class RepoIndexParser(
         var changelog: String? = null
         var added: Long? = null
         var lastUpdated: Long? = null
+        var screenshots: List<String> = emptyList()
         reader.beginObject()
         while (reader.hasNext()) {
             when (reader.nextName()) {
+                "screenshots" -> screenshots = readV2Screenshots(reader)
                 "name" -> name = readLocalizedText(reader)
                 "summary" -> summary = readLocalizedText(reader)
                 "description" -> description = readLocalizedText(reader)
@@ -216,8 +220,60 @@ class RepoIndexParser(
             changelog = changelog,
             added = added,
             lastUpdated = lastUpdated,
+            screenshots = screenshots.map(::resolveFile),
         )
     }
+
+    /** index-v2 `screenshots.phone`: {locale: [{name: "/pkg/en-US/phoneScreenshots/1.png"}]}. */
+    private fun readV2Screenshots(reader: JsonReader): List<String> {
+        if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+            reader.skipValue()
+            return emptyList()
+        }
+        var best: List<String> = emptyList()
+        var bestRank = Int.MAX_VALUE
+        reader.beginObject()
+        while (reader.hasNext()) {
+            if (reader.nextName() != "phone" || reader.peek() != JsonToken.BEGIN_OBJECT) {
+                reader.skipValue()
+                continue
+            }
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val locale = reader.nextName()
+                val names = ArrayList<String>()
+                if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                if (reader.nextName() == "name") readStringOrNull(reader)?.let(names::add) else reader.skipValue()
+                            }
+                            reader.endObject()
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    reader.endArray()
+                } else {
+                    reader.skipValue()
+                }
+                val rank = rankOf(locale)
+                if (names.isNotEmpty() && (best.isEmpty() || rank < bestRank)) {
+                    best = names
+                    bestRank = rank
+                }
+            }
+            reader.endObject()
+        }
+        reader.endObject()
+        return best.take(MAX_SCREENSHOTS)
+    }
+
+    /** Absolute URLs are kept; repository paths resolve against the index location. */
+    private fun resolveFile(path: String): String =
+        if (path.startsWith("https://") || path.startsWith("http://")) path else resolve(if (path.startsWith("/")) path else "/$path")
 
     private fun readV2Version(reader: JsonReader, packageName: String): ParsedVersion? {
         var fileName: String? = null
@@ -375,6 +431,13 @@ class RepoIndexParser(
             changelog = changelog,
             added = added,
             lastUpdated = lastUpdated,
+            screenshots = localized?.screenshots.orEmpty().map { file ->
+                if (file.startsWith("https://") || file.startsWith("http://")) {
+                    file
+                } else {
+                    resolve("/$pkg/${localized!!.screenshotsLocale}/phoneScreenshots/$file")
+                }
+            },
         )
     }
 
@@ -384,12 +447,17 @@ class RepoIndexParser(
         val description: String?,
         val icon: String?,
         val iconLocale: String?,
+        val screenshots: List<String> = emptyList(),
+        val screenshotsLocale: String? = null,
     )
 
     private fun readV1Localized(reader: JsonReader): LocalizedV1 {
         var best: Map<String, String>? = null
         var bestLocale: String? = null
         var bestRank = Int.MAX_VALUE
+        var shots: List<String> = emptyList()
+        var shotsLocale: String? = null
+        var shotsRank = Int.MAX_VALUE
         reader.beginObject()
         while (reader.hasNext()) {
             val locale = reader.nextName()
@@ -397,7 +465,15 @@ class RepoIndexParser(
             reader.beginObject()
             while (reader.hasNext()) {
                 val key = reader.nextName()
-                if (key in V1_LOCALIZED_KEYS && reader.peek() == JsonToken.STRING) {
+                if (key == "phoneScreenshots" && reader.peek() == JsonToken.BEGIN_ARRAY) {
+                    val files = readStringArray(reader)
+                    val rank = rankOf(locale)
+                    if (files.isNotEmpty() && (shots.isEmpty() || rank < shotsRank)) {
+                        shots = files
+                        shotsLocale = locale
+                        shotsRank = rank
+                    }
+                } else if (key in V1_LOCALIZED_KEYS && reader.peek() == JsonToken.STRING) {
                     fields[key] = reader.nextString()
                 } else {
                     reader.skipValue()
@@ -418,6 +494,8 @@ class RepoIndexParser(
             description = best?.get("description"),
             icon = best?.get("icon"),
             iconLocale = bestLocale,
+            screenshots = shots.take(MAX_SCREENSHOTS),
+            screenshotsLocale = shotsLocale,
         )
     }
 
@@ -588,5 +666,6 @@ class RepoIndexParser(
 
     private companion object {
         val V1_LOCALIZED_KEYS = setOf("name", "summary", "description", "icon")
+        const val MAX_SCREENSHOTS = 12
     }
 }

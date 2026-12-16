@@ -93,9 +93,9 @@ import com.novastore.app.core.ui.R as UiR
 import com.novastore.app.core.ui.components.AppIcon
 import com.novastore.app.core.ui.components.ErrorState
 import com.novastore.app.core.ui.components.InstalledAppIcon
-import com.novastore.app.core.ui.components.LoadingState
 import com.novastore.app.core.ui.components.NovaGradientButton
 import com.novastore.app.core.ui.components.NovaRatingBar
+import com.novastore.app.core.ui.components.ShimmerBox
 import com.novastore.app.core.ui.components.SourceBadge
 import com.novastore.app.core.ui.components.formatDownloadCount
 import com.novastore.app.core.ui.components.formatFileSize
@@ -200,7 +200,7 @@ fun AppDetailsScreen(
     ) { padding ->
         when {
             state.loading && state.preview != null -> PreviewHeader(padding = padding, app = state.preview!!)
-            state.loading -> LoadingState(Modifier.padding(padding), stringResource(UiR.string.details_loading))
+            state.loading -> PreviewHeader(padding = padding, app = null)
             state.details != null -> DetailsContent(
                 padding = padding,
                 viewModel = viewModel,
@@ -338,7 +338,10 @@ private fun DetailsContent(
                 // Opening lives in the card's top-right corner; here only
                 // Install / Update (or the unavailable state) remain. An
                 // installed, current app needs no big button at all.
-                if (!(state.isInstalled && state.action == DetailsAction.UP_TO_DATE))
+                val versionsPending = state.enriching && state.action == DetailsAction.UNAVAILABLE
+                if (versionsPending) {
+                    ShimmerBox(Modifier.fillMaxWidth().height(52.dp), cornerRadius = 20.dp)
+                } else if (!(state.isInstalled && state.action == DetailsAction.UP_TO_DATE))
                 NovaGradientButton(
                     text = when (state.action) {
                         DetailsAction.INSTALL -> stringResource(UiR.string.details_install) +
@@ -382,7 +385,7 @@ private fun DetailsContent(
                     ) {
                         Text(stringResource(UiR.string.details_open_play))
                     }
-                } else if (state.action == DetailsAction.UNAVAILABLE) {
+                } else if (state.action == DetailsAction.UNAVAILABLE && !versionsPending) {
                     val browserContext = LocalContext.current
                     OutlinedButton(
                         onClick = {
@@ -443,7 +446,7 @@ private fun DetailsContent(
                 }
             }
 
-            val reasonText = state.unavailableReason?.let { reason ->
+            val reasonText = state.unavailableReason?.takeUnless { state.enriching }?.let { reason ->
                 stringResource(
                     when (reason) {
                         UnavailableReason.NO_VERSIONS -> UiR.string.details_unavailable_no_versions
@@ -502,9 +505,16 @@ private fun DetailsContent(
                 reviews = state.reviews,
                 reviewsLoading = state.reviewsLoading,
             )
+        } else if (state.enriching) {
+            Spacer(Modifier.height(10.dp))
+            RatingSkeleton()
         }
 
         // --- Photos / screenshots ---
+        if (details.screenshots.isEmpty() && state.enriching) {
+            Spacer(Modifier.height(20.dp))
+            ScreenshotsSkeleton()
+        }
         if (details.screenshots.isNotEmpty()) {
             Spacer(Modifier.height(20.dp))
             Text(
@@ -536,6 +546,9 @@ private fun DetailsContent(
         Spacer(Modifier.height(20.dp))
 
         // --- About ---
+        if (details.description.isNullOrBlank() && state.enriching) {
+            AboutSkeleton()
+        }
         if (!details.description.isNullOrBlank()) {
             SectionCard(title = stringResource(UiR.string.details_about)) {
                 val description = details.description ?: ""
@@ -1489,35 +1502,115 @@ private fun LocalOnlyContent(
 }
 
 
-/** Instant header while the full page loads: what the list already knew. */
+/**
+ * Instant page while the details load: the header from what the list already
+ * knew (or a placeholder), then placeholders shaped like the real blocks, so
+ * nothing jumps when the data arrives.
+ */
 @Composable
-private fun PreviewHeader(padding: PaddingValues, app: com.novastore.app.core.model.RemoteApp) {
-    Column(modifier = Modifier.padding(padding).fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(novaHeroBrush())
-                .padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            AppIcon(
-                packageName = app.packageName,
-                appName = app.name,
-                iconUrl = app.iconUrl,
-                fallbackIconUrl = app.altIconUrl,
-                size = 96.dp,
-                shape = RoundedCornerShape(28.dp),
+private fun PreviewHeader(padding: PaddingValues, app: com.novastore.app.core.model.RemoteApp?) {
+    Column(
+        modifier = Modifier
+            .padding(padding)
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState(), enabled = false),
+    ) {
+        if (app == null) {
+            ShimmerBox(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .height(132.dp),
+                cornerRadius = 28.dp,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(app.name, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                app.developer?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f), maxLines = 1) }
-                NovaRatingBar(value = app.rating, starSize = 16.dp, tint = Color(0xFFFFE082))
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(novaHeroBrush())
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                AppIcon(
+                    packageName = app.packageName,
+                    appName = app.name,
+                    iconUrl = app.iconUrl,
+                    fallbackIconUrl = app.altIconUrl,
+                    size = 96.dp,
+                    shape = RoundedCornerShape(28.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(app.name, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    app.developer?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f), maxLines = 1) }
+                    NovaRatingBar(value = app.rating, starSize = 16.dp, tint = Color(0xFFFFE082))
+                }
             }
         }
-        Spacer(Modifier.height(16.dp))
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp))
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ShimmerBox(Modifier.fillMaxWidth().height(52.dp), cornerRadius = 20.dp)
+            ShimmerBox(Modifier.fillMaxWidth().height(48.dp), cornerRadius = 20.dp)
+        }
+        Spacer(Modifier.height(10.dp))
+        RatingSkeleton()
+        Spacer(Modifier.height(20.dp))
+        ScreenshotsSkeleton()
+        Spacer(Modifier.height(20.dp))
+        AboutSkeleton()
     }
+}
+
+/** Placeholder for the rating summary + histogram block. */
+@Composable
+private fun RatingSkeleton() {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ShimmerBox(Modifier.size(width = 88.dp, height = 88.dp), cornerRadius = 20.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(5) { ShimmerBox(Modifier.fillMaxWidth().height(10.dp), cornerRadius = 5.dp) }
+        }
+    }
+}
+
+/** Placeholder row shaped like the screenshot strip. */
+@Composable
+private fun ScreenshotsSkeleton() {
+    Column {
+        ShimmerBox(
+            Modifier.padding(horizontal = 16.dp).size(width = 140.dp, height = 22.dp),
+            cornerRadius = 8.dp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            repeat(3) {
+                ShimmerBox(Modifier.height(200.dp).aspectRatio(9f / 16f), cornerRadius = 16.dp)
+            }
+        }
+    }
+}
+
+/** Placeholder for the About card text. */
+@Composable
+private fun AboutSkeleton() {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ShimmerBox(Modifier.size(width = 120.dp, height = 22.dp), cornerRadius = 8.dp)
+        repeat(4) { ShimmerBox(Modifier.fillMaxWidth().height(12.dp), cornerRadius = 6.dp) }
+        ShimmerBox(Modifier.fillMaxWidth(0.6f).height(12.dp), cornerRadius = 6.dp)
+    }
+    Spacer(Modifier.height(20.dp))
 }

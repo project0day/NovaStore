@@ -41,6 +41,7 @@ class VerifyArtifactUseCase @Inject constructor(
     private val xapkExtractor: XapkExtractor,
     private val packageVerifier: PackageVerifier,
     private val signatureVerifier: SignatureVerifier,
+    private val installedAppsRepository: com.novastore.app.domain.repository.InstalledAppsRepository,
 ) {
     suspend operator fun invoke(candidate: UpdateCandidate, file: File): AppResult<VerifiedPackage> {
         val version = candidate.available
@@ -50,12 +51,29 @@ class VerifyArtifactUseCase @Inject constructor(
             return verifyXapkContainer(candidate, file)
         }
 
+        // GitHub / GitLab release apps are listed under a catalog key
+        // ("github.owner.repo") and an asset id: their real package and
+        // version are only known from the APK itself. Identity is taken from
+        // the file; checksum and the signature of an installed copy of that
+        // real package are still enforced.
+        val releaseApp = version.packageName.startsWith("github.") || version.packageName.startsWith("gitlab.")
+        val identity = if (releaseApp) {
+            val parsed = packageVerifier.parse(file)
+            val realPackage = parsed?.packageName
+            if (parsed == null || realPackage.isNullOrBlank()) {
+                updatesRepository.transition(version.packageName, UpdateState.FAILED)
+                return AppResult.failure(NovaError.InvalidPackage)
+            }
+            Triple(realPackage, parsed.versionCode, installedAppsRepository.refresh(realPackage)?.signingCertDigest)
+        } else {
+            Triple(version.packageName, version.versionCode, candidate.installed.signingCertDigest)
+        }
         val result = artifactVerifier.verify(
-            packageName = version.packageName,
-            versionCode = version.versionCode,
+            packageName = identity.first,
+            versionCode = identity.second,
             file = file,
             expectedSha256 = version.sha256,
-            installedCertDigest = candidate.installed.signingCertDigest,
+            installedCertDigest = identity.third,
         )
 
         return when (result) {

@@ -1,0 +1,2 @@
+<p>Un navegador Android centrado en la privacidad, escrito por completo en Kotlin con el WebView del sistema. Sin motores propietarios ni telemetría.</p>
+<ul><li>Bloqueador de anuncios y rastreadores integrado.</li><li>Pestañas privadas.</li><li>VPN integrada.</li><li>Bóveda de contraseñas.</li><li>Temas.</li></ul>

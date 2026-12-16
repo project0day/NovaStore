@@ -2,7 +2,6 @@ package com.novastore.app.feature.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.novastore.app.core.common.AppResult
 import com.novastore.app.core.datastore.SettingsDataStore
 import com.novastore.app.core.model.HomeLayoutStyle
 import com.novastore.app.core.model.IconSize
@@ -152,16 +151,15 @@ class SearchViewModel @Inject constructor(
                         emit(SearchResult(""))
                         return@flow
                     }
-                    // 1) Local repositories: instant.
-                    val local = searchApps.local(debounced)
-                    emit(SearchResult(debounced, local, partial = true))
-                    // 2) Everything (Play, web catalog, GitHub, GitLab) merged.
-                    when (val result = searchApps(debounced.trim())) {
-                        is AppResult.Success -> emit(SearchResult(debounced, result.value.ifEmpty { local }))
-                        is AppResult.Failure -> emit(
-                            SearchResult(debounced, local, error = result.error.localizedMessage.takeIf { local.isEmpty() }),
-                        )
+                    // Local repositories answer first (instant), then every
+                    // network source is merged in as soon as it answers —
+                    // nothing waits for the slowest one anymore.
+                    var latest: List<RemoteApp> = emptyList()
+                    searchApps.progressive(debounced).collect { merged ->
+                        latest = merged
+                        emit(SearchResult(debounced, merged, partial = true))
                     }
+                    emit(SearchResult(debounced, latest))
                 }
             },
         query,

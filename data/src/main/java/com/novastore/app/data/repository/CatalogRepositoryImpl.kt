@@ -4,6 +4,7 @@ import com.novastore.app.core.common.AppResult
 import com.novastore.app.core.common.DispatcherProvider
 import com.novastore.app.core.database.dao.CatalogDao
 import com.novastore.app.core.database.dao.RepositoryDao
+import com.novastore.app.core.database.entity.RemoteAppEntity
 import com.novastore.app.core.datastore.SettingsDataStore
 import com.novastore.app.core.model.AppLanguage
 import com.novastore.app.core.model.AppReview
@@ -26,8 +27,14 @@ import javax.inject.Singleton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -157,148 +164,243 @@ class CatalogRepositoryImpl @Inject constructor(
         }
     }
 
+    /**
+     * Local catalog search that tolerates how people type names: the whole
+     * phrase, the phrase without spaces ("alpha messenger" finds
+     * AlphaMessenger, "zephyr browser" finds com.zephyr.browser) and every
+     * word on its own, in any order.
+     */
+    private suspend fun searchCatalog(query: String): List<RemoteAppEntity> {
+        val phrase = query.trim()
+        val compact = phrase.filter { it.isLetterOrDigit() }.ifEmpty { phrase }
+        val direct = catalogDao.search(phrase, compact)
+        val words = phrase.split(WORD_SPLIT).filter { it.length >= 2 }.distinct()
+        val anchor = words.maxByOrNull { it.length }
+        val byWords = if (words.size < 2 || anchor == null) emptyList() else catalogDao.search(anchor, anchor, WORD_SEARCH_LIMIT).filter { app ->
+            words.all { word ->
+                app.name.contains(word, ignoreCase = true) ||
+                    app.packageName.contains(word, ignoreCase = true) ||
+                    app.summary?.contains(word, ignoreCase = true) == true
+            }
+        }
+        return (direct + byWords).distinctBy { it.source to it.packageName }
+            .sortedBy { relevance(it, phrase, compact, words) } // stable: keeps name / repo order within a tier
+    }
+
+    /** Lower is better: exact name, then name prefix, name, package, words, description. */
+    private fun relevance(app: RemoteAppEntity, phrase: String, compact: String, words: List<String>): Int {
+        val name = app.name.trim()
+        val compactName = name.filter { it.isLetterOrDigit() }
+        val compactPackage = app.packageName.filter { it.isLetterOrDigit() }
+        return when {
+            name.equals(phrase, ignoreCase = true) || compactName.equals(compact, ignoreCase = true) -> 0
+            name.startsWith(phrase, ignoreCase = true) || compactName.startsWith(compact, ignoreCase = true) -> 1
+            name.contains(phrase, ignoreCase = true) || compactName.contains(compact, ignoreCase = true) -> 2
+            app.packageName.equals(phrase, ignoreCase = true) -> 0
+            compactPackage.contains(compact, ignoreCase = true) -> 3
+            words.size > 1 && words.all { name.contains(it, ignoreCase = true) } -> 4
+            else -> 5
+        }
+    }
+
     override suspend fun searchLocal(query: String): List<RemoteApp> = withContext(dispatcherProvider.io) {
         remember(
-            catalogDao.search(query)
+            searchCatalog(query)
                 .distinctBy { it.packageName }
                 .map { it.toModel() }
                 .take(SEARCH_LIMIT),
         )
     }
 
-    private suspend fun mergedSearch(query: String): List<RemoteApp> = withContext(dispatcherProvider.io) {
-        // Every source runs CONCURRENTLY — a slow or timing-out source (Play
-        // Web, GitLab) no longer serially delays the whole result; the merge
-        // order below stays deterministic.
-        coroutineScope {
-            val fdroidDeferred = async {
-                catalogDao.search(query)
-                    .distinctBy { it.packageName } // results are ordered so the preferred repository comes first
-                    .map { it.toModel() }
-            }
-            // Native Play protocol (account OR anonymous session) and the
-            // public web catalog run side by side: each finds apps the other
-            // misses, the union is what makes "every app is findable" true.
-            val playNativeDeferred = async {
-                runCatching { playStoreRepository.search(query) }.getOrDefault(emptyList())
-            }
-            val playWebDeferred = async {
-                if (settingsDataStore.playWebCatalogEnabledSnapshot()) {
-                    runCatching { playWebClient.search(query, languageTag()) }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
-            }
-            // A package-name query resolves that exact app directly.
-            val exactDeferred = async {
-                if (PACKAGE_NAME.matches(query.trim())) {
-                    runCatching { playStoreRepository.getAppDetails(query.trim())?.app }.getOrNull()
-                } else {
-                    null
-                }
-            }
-            val githubDeferred = async {
-                if (settingsDataStore.githubCatalogEnabledSnapshot()) {
-                    runCatching { gitHubClient.search(query) }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
-            }
-            val gitlabDeferred = async {
-                if (settingsDataStore.gitlabCatalogEnabledSnapshot()) {
-                    runCatching { gitLabClient.search(query) }.getOrDefault(emptyList())
-                } else {
-                    emptyList()
-                }
-            }
+    private suspend fun mergedSearch(query: String): List<RemoteApp> {
+        var last: List<RemoteApp> = emptyList()
+        progressiveSearch(query).collect { last = it }
+        return last
+    }
 
-            val fdroid = fdroidDeferred.await()
-            val play = (listOfNotNull(exactDeferred.await()) + playNativeDeferred.await() + playWebDeferred.await())
-                .distinctBy { it.packageName }
-            val github = githubDeferred.await()
-            val gitlab = gitlabDeferred.await()
+    override fun searchProgressive(query: String): Flow<List<RemoteApp>> =
+        progressiveSearch(query).map { remember(it) }
 
-            val looksLikePackage = query.contains('.')
+    /**
+     * Every source runs CONCURRENTLY and the merged list is emitted again
+     * each time one of them answers: the local catalog and the fastest
+     * network source show up at once instead of everything waiting for the
+     * slowest one (Play web page, GitLab). Each network source has its own
+     * time limit, so one hanging server never keeps the search "loading".
+     * The merge order stays deterministic whatever the arrival order.
+     */
+    private fun progressiveSearch(query: String): Flow<List<RemoteApp>> = kotlinx.coroutines.flow.channelFlow {
+        val trimmed = query.trim()
+        val lock = kotlinx.coroutines.sync.Mutex()
+        var fdroid: List<RemoteApp> = emptyList()
+        var exactPlay: RemoteApp? = null
+        var playNative: List<RemoteApp> = emptyList()
+        var playWeb: List<RemoteApp> = emptyList()
+        var github: List<RemoteApp> = emptyList()
+        var gitlab: List<RemoteApp> = emptyList()
 
-            val exact = mutableListOf<RemoteApp>()
-            val playResults = mutableListOf<RemoteApp>()
-            val fdroidResults = mutableListOf<RemoteApp>()
-            val devResults = mutableListOf<RemoteApp>()
+        // Network answers wait for the local catalog, so the list never
+        // shows Play results first and then jumps when local ones land.
+        val localDone = kotlinx.coroutines.CompletableDeferred<Unit>()
 
-            for (app in play) (if (app.packageName.equals(query, ignoreCase = true)) exact else playResults).add(app)
-            for (app in fdroid) (if (app.packageName.equals(query, ignoreCase = true)) exact else fdroidResults).add(app)
-            for (app in github + gitlab) devResults.add(app)
-
-            // Package-like queries prioritize Play (it is the authoritative source
-            // for package names); free text queries keep the local catalog first
-            // with developer-platform entries at the end.
-            val ordered = if (looksLikePackage) {
-                exact + playResults + fdroidResults + devResults
-            } else {
-                exact + fdroidResults + playResults + devResults
+        suspend fun publish(update: () -> Unit) {
+            localDone.await()
+            val merged = lock.withLock {
+                update()
+                mergeSearch(query, fdroid, listOfNotNull(exactPlay) + playNative + playWeb, github + gitlab)
             }
-
-            ordered
-                .distinctBy { it.source to it.packageName }
-                .take(SEARCH_LIMIT)
+            send(merged)
         }
+
+        suspend fun <T> timed(limitMs: Long, block: suspend () -> T): T? =
+            kotlinx.coroutines.withTimeoutOrNull(limitMs) { runCatching { block() }.getOrNull() }
+
+        launch(dispatcherProvider.io) {
+            val local = runCatching {
+                searchCatalog(query)
+                    .distinctBy { it.packageName } // the preferred repository comes first
+                    .map { it.toModel() }
+            }.getOrDefault(emptyList())
+            lock.withLock { fdroid = local }
+            localDone.complete(Unit)
+            publish {}
+        }
+        // Native Play protocol (account OR anonymous session) and the public
+        // web catalog run side by side: each finds apps the other misses.
+        launch(dispatcherProvider.io) {
+            val found = timed(PLAY_SEARCH_TIMEOUT_MS) { playStoreRepository.search(query) }.orEmpty()
+            publish { playNative = found }
+        }
+        launch(dispatcherProvider.io) {
+            if (!settingsDataStore.playWebCatalogEnabledSnapshot()) return@launch
+            val found = timed(PLAY_SEARCH_TIMEOUT_MS) { playWebClient.search(query, languageTag()) }.orEmpty()
+            if (found.isNotEmpty()) publish { playWeb = found }
+        }
+        // A package-name query resolves that exact app directly.
+        if (PACKAGE_NAME.matches(trimmed)) {
+            launch(dispatcherProvider.io) {
+                val app = timed(PLAY_SEARCH_TIMEOUT_MS) { playStoreRepository.getAppDetails(trimmed)?.app }
+                if (app != null) publish { exactPlay = app }
+            }
+        }
+        launch(dispatcherProvider.io) {
+            if (!settingsDataStore.githubCatalogEnabledSnapshot()) return@launch
+            val found = timed(DEV_SEARCH_TIMEOUT_MS) { gitHubClient.search(query) }.orEmpty()
+            if (found.isNotEmpty()) publish { github = found }
+        }
+        launch(dispatcherProvider.io) {
+            if (!settingsDataStore.gitlabCatalogEnabledSnapshot()) return@launch
+            val found = timed(DEV_SEARCH_TIMEOUT_MS) { gitLabClient.search(query) }.orEmpty()
+            if (found.isNotEmpty()) publish { gitlab = found }
+        }
+    }.buffer(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Exact package match first; package-like queries favour Play, free text the local catalog. */
+    private fun mergeSearch(
+        query: String,
+        fdroid: List<RemoteApp>,
+        playAll: List<RemoteApp>,
+        dev: List<RemoteApp>,
+    ): List<RemoteApp> {
+        val play = playAll.distinctBy { it.packageName }
+        val exact = mutableListOf<RemoteApp>()
+        val playResults = mutableListOf<RemoteApp>()
+        val fdroidResults = mutableListOf<RemoteApp>()
+        for (app in play) (if (app.packageName.equals(query, ignoreCase = true)) exact else playResults).add(app)
+        for (app in fdroid) (if (app.packageName.equals(query, ignoreCase = true)) exact else fdroidResults).add(app)
+        val ordered = if (query.contains('.')) {
+            exact + playResults + fdroidResults
+        } else {
+            exact + fdroidResults + playResults
+        }
+        // GitHub / GitLab come last but always keep their place: a long store
+        // list used to push them past the limit, so their filter chip showed
+        // "nothing found".
+        return ordered
+            .distinctBy { it.source to it.packageName }
+            .take(SEARCH_LIMIT) +
+            dev.distinctBy { it.source to it.packageName }
     }
 
     override suspend fun getAppDetails(packageName: String): AppResult<RemoteAppDetails?> =
-        AppResult.success(mergedDetails(packageName))
+        AppResult.success(appDetailsProgressive(packageName).lastOrNull())
 
-    private suspend fun mergedDetails(packageName: String): RemoteAppDetails? =
-        withContext(dispatcherProvider.io) {
-            when {
-                gitHubClient.isSyntheticPackage(packageName) ->
-                    return@withContext githubDetails(packageName)
-                gitLabClient.isSyntheticPackage(packageName) ->
-                    return@withContext gitlabDetails(packageName)
-            }
-
-            val fdroid = catalogDao.getApp(packageName)?.let { app ->
-                val details = remoteDetails(app, catalogDao.getVersions(packageName))
-                // Fastlane screenshots shipped inside the repository itself.
-                val repoBase = runCatching { repositoryDao.get(app.source)?.baseUrl }.getOrNull()
-                if (repoBase != null && details.screenshots.isEmpty()) {
-                    val shots = runCatching {
-                        screenshotProber.probeScreenshots(repoBase, packageName)
-                    }.getOrDefault(emptyList())
-                    if (shots.isNotEmpty()) details.copy(screenshots = shots) else details
-                } else {
-                    details
-                }
-            }
-            // Native Play details (account or anonymous session) carry the
-            // exact version for THIS device; the web catalog fills in when
-            // Play's protocol is unreachable, and enriches the listing.
-            val native = runCatching { playStoreRepository.getAppDetails(packageName) }.getOrNull()
-            val web = if (settingsDataStore.playWebCatalogEnabledSnapshot() &&
-                (native == null || native.screenshots.isEmpty() || native.description.isNullOrBlank())
-            ) {
-                runCatching { playWebClient.details(packageName, languageTag()) }.getOrNull()
-            } else {
-                null
-            }
-            val play = when {
-                native == null -> web
-                web == null -> native
-                else -> native.copy(
-                    app = native.app.copy(
-                        iconUrl = native.app.iconUrl ?: web.app.iconUrl,
-                        altIconUrl = web.app.iconUrl?.takeIf { it != native.app.iconUrl },
-                    ),
-                    developerEmail = native.developerEmail ?: web.developerEmail,
-                    description = native.description?.takeIf { it.isNotBlank() } ?: web.description,
-                    screenshots = native.screenshots.ifEmpty { web.screenshots },
-                    ratingHistogram = native.ratingHistogram ?: web.ratingHistogram,
-                    updatedMillis = native.updatedMillis ?: web.updatedMillis,
-                    releasedMillis = native.releasedMillis ?: web.releasedMillis,
-                )
-            }
-            val merged = mergeDetails(fdroid, play)
-            mergeMirrorVersions(merged, packageName)
+    /**
+     * Details in stages, so the page fills in instead of waiting for the
+     * slowest server: the local catalog listing at once, then the Google Play
+     * enrichment (fetched in parallel with the repository screenshot probe),
+     * then mirror versions when nothing else carries a build. The last
+     * emission is the complete page; it is cached for a few minutes so a
+     * second visit is instant.
+     */
+    override fun appDetailsProgressive(packageName: String): Flow<RemoteAppDetails?> = channelFlow {
+        detailsCache[packageName]?.takeIf { System.currentTimeMillis() - it.first < DETAILS_CACHE_MS }?.let {
+            send(it.second)
+            return@channelFlow
         }
+        val result: RemoteAppDetails? = when {
+            gitHubClient.isSyntheticPackage(packageName) -> githubDetails(packageName)
+            gitLabClient.isSyntheticPackage(packageName) -> gitlabDetails(packageName)
+            else -> {
+                val localApp = runCatching { catalogDao.getApp(packageName) }.getOrNull()
+                val local = localApp?.let { remoteDetails(it, catalogDao.getVersions(packageName)) }
+                if (local != null) send(local)
+                // Fastlane screenshots shipped inside the repository itself.
+                val shots = async {
+                    if (localApp == null || local == null || local.screenshots.isNotEmpty()) return@async emptyList()
+                    val repoBase = runCatching { repositoryDao.get(localApp.source)?.baseUrl }.getOrNull()
+                        ?: return@async emptyList()
+                    runCatching { screenshotProber.probeScreenshots(repoBase, packageName) }.getOrDefault(emptyList())
+                }
+                val play = async { playDetails(packageName) }
+                val fdroid = local?.let { details ->
+                    shots.await().takeIf { it.isNotEmpty() }?.let { details.copy(screenshots = it) } ?: details
+                }
+                val merged = mergeDetails(fdroid, play.await())
+                if (merged != null && merged.versions.isEmpty()) send(merged) // page now, versions next
+                mergeMirrorVersions(merged, packageName)
+            }
+        }
+        if (result != null) {
+            if (detailsCache.size > DETAILS_CACHE_SIZE) detailsCache.clear()
+            detailsCache[packageName] = System.currentTimeMillis() to result
+        }
+        send(result)
+    }.flowOn(dispatcherProvider.io)
+
+    private val detailsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, RemoteAppDetails>>()
+
+    /**
+     * Native Play details (account or anonymous session) carry the exact
+     * version for THIS device; the web catalog fills in when Play's protocol
+     * is unreachable, and enriches the listing.
+     */
+    private suspend fun playDetails(packageName: String): RemoteAppDetails? {
+        val native = runCatching { playStoreRepository.getAppDetails(packageName) }.getOrNull()
+        val web = if (settingsDataStore.playWebCatalogEnabledSnapshot() &&
+            (native == null || native.screenshots.isEmpty() || native.description.isNullOrBlank())
+        ) {
+            runCatching { playWebClient.details(packageName, languageTag()) }.getOrNull()
+        } else {
+            null
+        }
+        return when {
+            native == null -> web
+            web == null -> native
+            else -> native.copy(
+                app = native.app.copy(
+                    iconUrl = native.app.iconUrl ?: web.app.iconUrl,
+                    altIconUrl = web.app.iconUrl?.takeIf { it != native.app.iconUrl },
+                ),
+                developerEmail = native.developerEmail ?: web.developerEmail,
+                description = native.description?.takeIf { it.isNotBlank() } ?: web.description,
+                screenshots = native.screenshots.ifEmpty { web.screenshots },
+                ratingHistogram = native.ratingHistogram ?: web.ratingHistogram,
+                updatedMillis = native.updatedMillis ?: web.updatedMillis,
+                releasedMillis = native.releasedMillis ?: web.releasedMillis,
+            )
+        }
+    }
 
     private suspend fun githubDetails(packageName: String): RemoteAppDetails? {
         val fullName = gitHubClient.fullNameOf(packageName) ?: return null
@@ -432,6 +534,13 @@ class CatalogRepositoryImpl @Inject constructor(
     private companion object {
         const val CATEGORY_SEPARATOR = "|"
         const val SEARCH_LIMIT = 120
+        /** Per-source limits: one slow server never holds the search open. */
+        const val PLAY_SEARCH_TIMEOUT_MS = 9_000L
+        const val DEV_SEARCH_TIMEOUT_MS = 10_000L
+        const val WORD_SEARCH_LIMIT = 2_000
+        const val DETAILS_CACHE_MS = 10 * 60_000L
+        const val DETAILS_CACHE_SIZE = 60
+        val WORD_SPLIT = Regex("[\\s,]+")
         const val QUERY_CHUNK = 500
         const val PREVIEW_CACHE = 2000
         const val MAX_REDIRECTS = 6

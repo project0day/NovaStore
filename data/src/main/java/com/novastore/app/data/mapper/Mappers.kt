@@ -184,6 +184,7 @@ fun remoteDetails(
         website = app.website,
         sourceCodeUrl = app.sourceCodeUrl,
         versions = versions.map { it.toModel() },
+        screenshots = app.screenshots?.split(CATEGORY_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty(),
     )
 
 private const val CATEGORY_SEPARATOR = "|"

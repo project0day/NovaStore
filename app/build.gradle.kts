@@ -17,8 +17,8 @@ android {
         applicationId = "com.novastore.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "7.4.0"
+        versionCode = 15
+        versionName = "7.4.1"
     }
 
     signingConfigs {

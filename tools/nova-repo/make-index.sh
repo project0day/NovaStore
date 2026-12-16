@@ -13,6 +13,13 @@
 # (summary/description/icon/category are taken from the newest line of
 # each app; lines starting with # are comments).
 #
+# Store-page texts and screenshots, F-Droid "localized" style, optional:
+#   repo/meta/<package>/<locale>/title.txt        app name in that language
+#   repo/meta/<package>/<locale>/summary.txt      one line
+#   repo/meta/<package>/<locale>/description.txt  HTML allowed
+#   repo/meta/<package>/<locale>/screenshots.txt  one image URL per line
+# Nova Store shows the locale that matches the phone, en-US otherwise.
+#
 # Then commit + push repo/index-v1.json: phones pick it up on their next
 # repository refresh.
 set -euo pipefail
@@ -26,6 +33,28 @@ AAPT2="$BT/aapt2"; [ -x "$AAPT2" ] || AAPT2="$BT/aapt2.exe"
 APKSIGNER="$BT/apksigner"; [ -x "$APKSIGNER" ] || APKSIGNER="$BT/apksigner.bat"
 
 json() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk 'BEGIN{ORS="\\n"} {print}' | sed 's/\\n$//'; }
+
+# {"en-US":{"name":…,"summary":…,"description":…,"phoneScreenshots":[…]},…} or empty.
+localized() {
+  local dir="$ROOT/repo/meta/$1" out="" loc fields f
+  [ -d "$dir" ] || return 0
+  for loc in "$dir"/*/; do
+    loc="$(basename "$loc")"; fields=""
+    for f in title:name summary:summary description:description; do
+      if [ -s "$dir/$loc/${f%%:*}.txt" ]; then
+        fields+="${fields:+,}\"${f##*:}\":\"$(json "$(tr -d '\r' <"$dir/$loc/${f%%:*}.txt")")\""
+      fi
+    done
+    if [ -s "$dir/$loc/screenshots.txt" ]; then
+      local shots
+      shots="$(tr -d '\r' <"$dir/$loc/screenshots.txt" | sed '/^[[:space:]]*$/d' | while IFS= read -r u; do printf '"%s",' "$(json "$u")"; done)"
+      fields+="${fields:+,}\"phoneScreenshots\":[${shots%,}]"
+    fi
+    [ -n "$fields" ] && out+="${out:+,}\"$loc\":{$fields}"
+  done
+  [ -n "$out" ] && printf ',"localized":{%s}' "$out"
+  return 0
+}
 
 declare -A APP_META APP_LAST VERSIONS
 ORDER=()
@@ -60,7 +89,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 
   if [ -z "${APP_LAST[$pkg]+x}" ] || [ "$vcode" -ge "${APP_LAST[$pkg]}" ]; then
     APP_LAST[$pkg]="$vcode"
-    APP_META[$pkg]="{\"packageName\":\"$pkg\",\"name\":\"$(json "$label")\",\"summary\":\"$(json "$summary")\",\"description\":\"$(json "$description")\",\"authorName\":\"Nova\",\"license\":\"$(json "$license")\",\"categories\":[\"$(json "$category")\"],${icon:+\"icon\":\"$(json "$icon")\",}\"suggestedVersionCode\":\"$vcode\",\"added\":$NOW_MS,\"lastUpdated\":$NOW_MS}"
+    APP_META[$pkg]="{\"packageName\":\"$pkg\",\"name\":\"$(json "$label")\",\"summary\":\"$(json "$summary")\",\"description\":\"$(json "$description")\",\"authorName\":\"Nova\",\"license\":\"$(json "$license")\",\"categories\":[\"$(json "$category")\"],${icon:+\"icon\":\"$(json "$icon")\",}\"suggestedVersionCode\":\"$vcode\",\"added\":$NOW_MS,\"lastUpdated\":$NOW_MS$(localized "$pkg")}"
   fi
 done <"$CONF"
 

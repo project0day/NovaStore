@@ -1,0 +1,2 @@
+<p>Un navigateur Android axé sur la confidentialité, écrit entièrement en Kotlin avec le WebView système. Pas de moteur propriétaire, pas de télémétrie.</p>
+<ul><li>Bloqueur de publicités et de traceurs intégré.</li><li>Onglets privés.</li><li>VPN intégré.</li><li>Coffre de mots de passe.</li><li>Thèmes.</li></ul>

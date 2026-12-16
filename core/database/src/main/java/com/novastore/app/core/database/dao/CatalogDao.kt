@@ -47,7 +47,9 @@ interface CatalogDao {
         LEFT JOIN repositories r ON r.repositoryId = a.source
         WHERE (a.name LIKE '%' || :query || '%'
             OR a.packageName LIKE '%' || :query || '%'
-            OR a.summary LIKE '%' || :query || '%')
+            OR a.summary LIKE '%' || :query || '%'
+            OR REPLACE(REPLACE(REPLACE(a.name, ' ', ''), '-', ''), '_', '') LIKE '%' || :compact || '%'
+            OR REPLACE(REPLACE(a.packageName, '.', ''), '_', '') LIKE '%' || :compact || '%')
         ORDER BY
             CASE WHEN a.name LIKE :query || '%' THEN 0 ELSE 1 END,
             a.name COLLATE NOCASE,
@@ -55,7 +57,7 @@ interface CatalogDao {
         LIMIT :limit
         """,
     )
-    suspend fun search(query: String, limit: Int = 200): List<RemoteAppEntity>
+    suspend fun search(query: String, compact: String = query, limit: Int = 200): List<RemoteAppEntity>
 
     /** The listing from the highest-priority repository that carries the package. */
     @Query(

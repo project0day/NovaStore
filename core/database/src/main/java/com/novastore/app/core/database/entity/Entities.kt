@@ -35,6 +35,8 @@ data class RemoteAppEntity(
     val source: String,
     val addedAt: Long?,
     val lastUpdatedAt: Long?,
+    /** Phone screenshot URLs declared by the repository index, "|"-separated. */
+    val screenshots: String? = null,
 )
 
 @Entity(tableName = "app_versions", primaryKeys = ["packageName", "versionCode", "source"])
