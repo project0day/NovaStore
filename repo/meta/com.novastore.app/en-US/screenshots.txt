@@ -1,0 +1,4 @@
+https://raw.githubusercontent.com/project0day/NovaStore/main/docs/screenshots/home.png
+https://raw.githubusercontent.com/project0day/NovaStore/main/docs/screenshots/details.png
+https://raw.githubusercontent.com/project0day/NovaStore/main/docs/screenshots/updates.png
+https://raw.githubusercontent.com/project0day/NovaStore/main/docs/screenshots/search.png
