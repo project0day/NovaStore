@@ -188,7 +188,7 @@ fun SettingsScreen(
             }
             if (state.notice != null) {
                 InfoBanner(
-                    text = state.notice ?: "",
+                    text = com.novastore.app.core.model.UserMessages.localize(state.notice),
                     container = MaterialTheme.colorScheme.primaryContainer,
                     content = MaterialTheme.colorScheme.onPrimaryContainer,
                     onDismiss = viewModel::dismissNotice,

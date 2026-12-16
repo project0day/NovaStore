@@ -143,12 +143,21 @@ fun DownloadsScreen(
                         SectionHeader(
                             title = stringResource(UiR.string.downloads_section_failed),
                             trailing = {
-                                TextButton(
-                                    onClick = { viewModel.clearFailed() },
-                                    modifier = Modifier.height(36.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                ) {
-                                    Text(stringResource(UiR.string.downloads_clear_failed))
+                                Row {
+                                    TextButton(
+                                        onClick = { viewModel.retryAllFailed() },
+                                        modifier = Modifier.height(36.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                    ) {
+                                        Text(stringResource(UiR.string.downloads_retry_all))
+                                    }
+                                    TextButton(
+                                        onClick = { viewModel.clearFailed() },
+                                        modifier = Modifier.height(36.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                    ) {
+                                        Text(stringResource(UiR.string.downloads_clear_failed))
+                                    }
                                 }
                             },
                         )
@@ -354,17 +363,22 @@ private fun DownloadRow(task: DownloadTaskInfo, active: Boolean, viewModel: Down
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(modifier = Modifier.fillMaxWidth()) {
+                    val speedFmt = stringResource(UiR.string.downloads_speed_fmt)
+                    val etaFmt = stringResource(UiR.string.downloads_eta_fmt)
                     Text(
                         text = buildString {
                             append("${task.progressPercent}%")
                             append(" · ${formatFileSize(task.downloadedBytes)}")
                             val speed = task.speedBytesPerSec
                             if (speed != null) {
-                                append(" · ${formatFileSize(speed)}/s")
+                                append(" · ")
+                                append(speedFmt.format(formatFileSize(speed)))
                             }
                             val eta = task.etaMillis
                             if (eta != null && eta > 0) {
-                                append(" · ETA ${eta / 1000}s")
+                                val secs = eta / 1000
+                                append(" · ")
+                                append(etaFmt.format(if (secs >= 60) "${secs / 60}:${"%02d".format(secs % 60)}" else "0:${"%02d".format(secs)}"))
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,

@@ -519,4 +519,21 @@
     <string name="err_play_unreachable">Google Play no está disponible y ninguna otra fuente tiene esta app. Comprueba la conexión o inicia sesión.</string>
     <string name="err_not_delivered">Ahora mismo ninguna fuente puede entregar esta app (puede ser de pago o estar bloqueada en tu región). Inténtalo más tarde o elige otra versión.</string>
     <string name="err_repo_load">No se pudo cargar el repositorio: %1$s</string>
+    <string name="err_link_expired">El enlace de descarga caducó. Pulsa Reintentar para obtener uno nuevo.</string>
+    <string name="downloads_retry_all">Reintentar todo</string>
+    <string name="downloads_speed_fmt">%1$s/s</string>
+    <string name="downloads_eta_fmt">quedan %1$s</string>
+    <string name="msg_profile_saved">Perfil de dispositivo guardado — Google Play lo usa de inmediato.</string>
+    <string name="msg_root_granted">Acceso root concedido.</string>
+    <string name="msg_no_root">No se encontró su — el dispositivo no está rooteado (o el root está oculto para Nova Store).</string>
+    <string name="msg_repo_added">Repositorio añadido.</string>
+    <string name="msg_repos_updated">Repositorios actualizados.</string>
+    <string name="home_update_all_running">Actualizando… puedes minimizar Nova Store</string>
+    <plurals name="home_updates_count">
+        <item quantity="one">%1$d actualización disponible</item>
+        <item quantity="many">%1$d actualizaciones disponibles</item>
+        <item quantity="other">%1$d actualizaciones disponibles</item>
+    </plurals>
+    <string name="updates_whats_new">Novedades</string>
+    <string name="updates_no_changelog">El desarrollador no publicó notas de la versión.</string>
 </resources>

@@ -12,6 +12,9 @@ internal data class BuiltInRepository(
 )
 
 internal val BUILT_IN_REPOSITORIES = listOf(
+    // Our own apps (Nova Store, Zephyr Browser, the messenger): index built by
+    // tools/nova-repo/make-index.sh, APKs served from GitHub Releases.
+    BuiltInRepository("nova", "Nova Apps", "https://raw.githubusercontent.com/project0day/NovaStore/main/repo"),
     BuiltInRepository("fdroid", "F-Droid", "https://f-droid.org/repo"),
     BuiltInRepository("izzyondroid", "IzzyOnDroid", "https://apt.izzysoft.de/fdroid/repo"),
     BuiltInRepository("guardianproject", "Guardian Project", "https://guardianproject.info/fdroid/repo"),

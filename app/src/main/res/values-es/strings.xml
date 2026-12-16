@@ -15,4 +15,8 @@
     <string name="summary_failed_title">Fallaron: %1$d</string>
     <string name="summary_waiting">%1$d esperando confirmación</string>
     <string name="summary_failed">%1$d con error</string>
+    <string name="channel_updates">Actualizaciones</string>
+    <string name="channel_downloads">Descargas</string>
+    <string name="channel_installation">Instalación</string>
+    <string name="channel_errors">Errores</string>
 </resources>

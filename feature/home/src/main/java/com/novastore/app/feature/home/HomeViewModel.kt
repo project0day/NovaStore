@@ -28,6 +28,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 
+data class UpdateAllBanner(val count: Int, val totalBytes: Long, val running: Boolean)
+
 /** One themed horizontal shelf on Home ("home" = Play's own front page). */
 data class HomeShelf(
     val id: String,
@@ -70,6 +72,7 @@ class HomeViewModel @Inject constructor(
     private val installedAppsRepository: com.novastore.app.domain.repository.InstalledAppsRepository,
     scanProgressTracker: com.novastore.app.domain.repository.ScanProgressTracker,
     networkMonitor: NetworkMonitor,
+    private val updateAllController: com.novastore.app.domain.usecase.UpdateAllController,
 ) : ViewModel() {
 
     private val loading = MutableStateFlow(true)
@@ -136,6 +139,25 @@ class HomeViewModel @Inject constructor(
                 !ignored.contains(pkg) && !ignored.contains("$pkg@${candidate.available.versionCode}")
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    /** Home "Update all" banner: visible updates, their total size, and whether a run is active. */
+    val updateAllBanner: StateFlow<UpdateAllBanner?> = kotlinx.coroutines.flow.combine(
+        updatesRepository.observeCandidates(),
+        ignoredUpdates,
+        updateAllController.inProgress,
+    ) { candidates, ignored, running ->
+        val visible = candidates.filter { candidate ->
+            val pkg = candidate.installed.packageName
+            candidate.confidence == com.novastore.app.core.model.UpdateConfidence.EXACT &&
+                !ignored.contains(pkg) && !ignored.contains("$pkg@${candidate.available.versionCode}")
+        }
+        if (visible.isEmpty() && !running) null
+        else UpdateAllBanner(count = visible.size, totalBytes = visible.sumOf { it.available.size ?: 0L }, running = running)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun updateAll() {
+        updateAllController.start()
+    }
 
     /** Repository refresh / update scan progress, shown on Home itself. */
     val scanProgress: StateFlow<com.novastore.app.domain.repository.ScanProgress?> = scanProgressTracker.progress

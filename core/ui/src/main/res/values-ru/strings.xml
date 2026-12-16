@@ -519,4 +519,22 @@
     <string name="err_play_unreachable">Google Play недоступен, и в других источниках этого приложения нет. Проверьте подключение или войдите в аккаунт.</string>
     <string name="err_not_delivered">Сейчас ни один источник не может отдать это приложение (возможно, оно платное или недоступно в регионе). Попробуйте позже или выберите другую версию.</string>
     <string name="err_repo_load">Не удалось загрузить репозиторий: %1$s</string>
+    <string name="err_link_expired">Ссылка на загрузку устарела. Нажмите «Повторить», чтобы получить новую.</string>
+    <string name="downloads_retry_all">Повторить все</string>
+    <string name="downloads_speed_fmt">%1$s/с</string>
+    <string name="downloads_eta_fmt">осталось %1$s</string>
+    <string name="msg_profile_saved">Профиль устройства сохранён — Google Play применит его сразу.</string>
+    <string name="msg_root_granted">Root-доступ предоставлен.</string>
+    <string name="msg_no_root">su не найден — устройство без root (или root скрыт от Nova Store).</string>
+    <string name="msg_repo_added">Репозиторий добавлен.</string>
+    <string name="msg_repos_updated">Репозитории обновлены.</string>
+    <string name="home_update_all_running">Идёт обновление… можно свернуть Nova Store</string>
+    <plurals name="home_updates_count">
+        <item quantity="one">Доступно %1$d обновление</item>
+        <item quantity="few">Доступно %1$d обновления</item>
+        <item quantity="many">Доступно %1$d обновлений</item>
+        <item quantity="other">Доступно %1$d обновления</item>
+    </plurals>
+    <string name="updates_whats_new">Что нового</string>
+    <string name="updates_no_changelog">Разработчик не опубликовал список изменений.</string>
 </resources>

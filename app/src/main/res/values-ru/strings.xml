@@ -15,4 +15,8 @@
     <string name="summary_failed_title">Не удалось обновить: %1$d</string>
     <string name="summary_waiting">ждут подтверждения: %1$d</string>
     <string name="summary_failed">ошибок: %1$d</string>
+    <string name="channel_updates">Обновления</string>
+    <string name="channel_downloads">Загрузки</string>
+    <string name="channel_installation">Установка</string>
+    <string name="channel_errors">Ошибки</string>
 </resources>

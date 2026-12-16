@@ -82,6 +82,7 @@ fun UpdatesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val alternatives by viewModel.alternatives.collectAsStateWithLifecycle()
+    val changelogs by viewModel.changelogs.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(startUpdateAll) {
         if (startUpdateAll) {
             onUpdateAllStarted()
@@ -254,6 +255,8 @@ fun UpdatesScreen(
                         UpdateRow(
                             sourceName = sourceLabel(candidate.source, state.sourceNames),
                             alternatives = alternatives[candidate.installed.packageName],
+                            changelog = changelogs[candidate.installed.packageName],
+                            onLoadChangelog = { viewModel.loadChangelog(candidate.installed.packageName) },
                             onMenuOpened = { viewModel.loadAlternatives(candidate) },
                             onChooseSource = { viewModel.chooseSource(candidate, it) },
                             sourceNames = state.sourceNames,
@@ -479,6 +482,8 @@ private fun NoticeBanner(text: String, onDismiss: () -> Unit) {
 
 @Composable
 private fun UpdateRow(
+    changelog: ChangelogEntry?,
+    onLoadChangelog: () -> Unit,
     sourceName: String,
     alternatives: List<com.novastore.app.core.model.AppVersion>?,
     onMenuOpened: () -> Unit,
@@ -647,6 +652,41 @@ private fun UpdateRow(
                                 onIgnoreAll()
                             },
                         )
+                    }
+                }
+            }
+
+            // --- "What's new": expands in place, loaded on first open ---
+            if (!isDiscovery && !isPaid) {
+                var expanded by remember { mutableStateOf(false) }
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        expanded = !expanded
+                        if (expanded) onLoadChangelog()
+                    },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.height(30.dp),
+                ) {
+                    Text(
+                        stringResource(UiR.string.updates_whats_new) + if (expanded) "  ▴" else "  ▾",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                if (expanded) {
+                    when (changelog) {
+                        is ChangelogEntry.Text -> Text(
+                            changelog.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 14,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        ChangelogEntry.None -> Text(
+                            stringResource(UiR.string.updates_no_changelog),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        else -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }
             }

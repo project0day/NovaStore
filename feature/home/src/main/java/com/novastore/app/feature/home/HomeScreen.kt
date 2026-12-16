@@ -171,6 +171,7 @@ fun HomeScreen(
         }
     }
     val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
+    val updateBanner by viewModel.updateAllBanner.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -259,11 +260,19 @@ fun HomeScreen(
                     onInstalled = onOpenInstalled,
                     onDownloads = onOpenDownloads,
                     onFavorites = {
-                        if (favorites.isNotEmpty()) scope.launch { listState.animateScrollToItem(favoritesIndexOf(state)) }
+                        if (favorites.isNotEmpty()) scope.launch { listState.animateScrollToItem(favoritesIndexOf(state) + (if (updateBanner != null) 1 else 0)) }
                     },
                 )
             }
             count++
+
+            // --- "Update all" banner: one tap, then the app can be minimized ---
+            updateBanner?.let { banner ->
+                item(key = "update-all", contentType = { "banner" }) {
+                    UpdateAllBannerCard(banner = banner, onUpdateAll = viewModel::updateAll, onOpen = onOpenUpdates)
+                }
+                count++
+            }
 
             // Why the first start takes a while: every repository index is
             // being downloaded — shown right here, not only in a notification.
@@ -1225,6 +1234,50 @@ private fun FeaturedShimmerRow() {
     }
 }
 
+@Composable
+private fun UpdateAllBannerCard(
+    banner: UpdateAllBanner,
+    onUpdateAll: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        onClick = onOpen,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = if (banner.running) stringResource(UiR.string.home_update_all_running)
+                    else androidx.compose.ui.res.pluralStringResource(UiR.plurals.home_updates_count, banner.count, banner.count),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                if (!banner.running && banner.totalBytes > 0) {
+                    Text(
+                        text = com.novastore.app.core.ui.components.formatFileSize(banner.totalBytes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    )
+                }
+            }
+            if (banner.running) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.padding(end = 10.dp).height(22.dp).width(22.dp),
+                    strokeWidth = 2.5.dp,
+                )
+            } else if (banner.count > 0) {
+                androidx.compose.material3.FilledTonalButton(onClick = onUpdateAll) {
+                    Text(stringResource(UiR.string.updates_update_all))
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ScanProgressBanner(progress: com.novastore.app.domain.repository.ScanProgress) {

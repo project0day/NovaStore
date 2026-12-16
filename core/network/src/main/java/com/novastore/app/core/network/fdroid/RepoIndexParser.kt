@@ -357,6 +357,7 @@ class RepoIndexParser(
         val iconUrl = when {
             localized?.icon != null && localized.iconLocale != null ->
                 resolve("/$pkg/${localized.iconLocale}/${localized.icon}")
+            icon != null && (icon.startsWith("https://") || icon.startsWith("http://")) -> icon
             icon != null -> resolve("/icons-640/$icon")
             else -> null
         }
@@ -456,7 +457,8 @@ class RepoIndexParser(
             packageName = packageName,
             versionCode = code,
             versionName = versionName,
-            downloadUrl = resolve("/$file"),
+            // Absolute URLs (e.g. GitHub Releases assets) are used as-is.
+            downloadUrl = if (file.startsWith("https://") || file.startsWith("http://")) file else resolve("/$file"),
             sha256 = hash?.takeIf { hashType.equals("sha256", ignoreCase = true) || hashType == null }?.lowercase(),
             size = size,
             minSdk = minSdk,

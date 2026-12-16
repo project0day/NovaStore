@@ -1,6 +1,7 @@
 package com.novastore.app.feature.home
 
-import java.util.Locale
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * Google Play storefront shelves shown on Home (public pages, no account).
@@ -27,9 +28,10 @@ internal object PlayShelves {
 
     fun idOf(key: String): String = key.removePrefix(PREFIX)
 
+    @Composable
     fun label(key: String): String {
         val id = idOf(key)
-        val lang = Locale.getDefault().language
+        val lang = LocalConfiguration.current.locales[0]?.language.orEmpty()
         val row = LABELS[id] ?: return id.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
         return when (lang) {
             "ru" -> row[1]

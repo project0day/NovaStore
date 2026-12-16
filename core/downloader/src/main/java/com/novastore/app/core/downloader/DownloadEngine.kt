@@ -67,6 +67,7 @@ class DownloadEngine @Inject constructor(
     private val downloadDao: DownloadDao,
     private val settingsDataStore: SettingsDataStore,
     private val networkStatusMonitor: NetworkStatusMonitor,
+    private val linkRefresher: dagger.Lazy<com.novastore.app.core.downloader.api.DownloadLinkRefresher>,
     private val dispatcherProvider: DispatcherProvider,
 ) : DownloadRequester {
 
@@ -92,6 +93,9 @@ class DownloadEngine @Inject constructor(
      * the list — re-enqueueing a resumed task replaces stale URLs.
      */
     private val splitsByTask = ConcurrentHashMap<String, List<DownloadSplit>>()
+
+    /** When the links of a task (base + splits) were last resolved. */
+    private val linksFetchedAt = ConcurrentHashMap<String, Long>()
 
     /** External keep-alive holds (e.g. "Update all" while it verifies/installs). */
     private val keepAliveHolds = ConcurrentHashMap.newKeySet<String>()
@@ -146,13 +150,22 @@ class DownloadEngine @Inject constructor(
 
     override suspend fun enqueue(request: DownloadRequest): Long = withContext(dispatcherProvider.io) {
         splitsByTask[taskKey(request.packageName, request.versionCode)] = request.splits
+        linksFetchedAt[taskKey(request.packageName, request.versionCode)] = now()
 
         val existing = downloadDao.getForPackage(request.packageName, request.versionCode)
         if (existing != null && existing.state !in TERMINAL_STATES) {
-            when (existing.state) {
-                STATE_PAUSED -> downloadDao.updateState(existing.taskId, STATE_QUEUED, now())
-                STATE_FAILED -> downloadDao.updateProgress(existing.taskId, STATE_QUEUED, existing.downloadedBytes, now(), null, 0)
-            }
+            // The caller just resolved fresh links: store them, so a resumed
+            // task never reuses an expired URL.
+            val restart = existing.state == STATE_PAUSED || existing.state == STATE_FAILED
+            downloadDao.upsert(
+                existing.copy(
+                    url = request.url,
+                    state = if (restart) STATE_QUEUED else existing.state,
+                    lastError = if (restart) null else existing.lastError,
+                    attempts = if (restart) 0 else existing.attempts,
+                    updatedAt = now(),
+                ),
+            )
             kickQueue()
             ensureBackgroundWorker()
             return@withContext existing.taskId
@@ -382,7 +395,7 @@ class DownloadEngine @Inject constructor(
     }
 
     private suspend fun executeDownload(taskId: Long) {
-        val entity = getEntity(taskId) ?: return
+        val entity = refreshLinksIfNeeded(getEntity(taskId) ?: return) ?: return
         downloadDao.updateState(taskId, STATE_DOWNLOADING, now())
         control[taskId] = Control.RUNNING
 
@@ -895,6 +908,33 @@ class DownloadEngine @Inject constructor(
     // Helpers
     // ------------------------------------------------------------------
 
+
+    /**
+     * Google Play delivery URLs expire: a task resumed after a long pause, or
+     * restored after the process was killed (its split list lived only in
+     * memory), asks for a fresh delivery first. Returns the entity to
+     * download, or null when the task was marked failed.
+     */
+    private suspend fun refreshLinksIfNeeded(entity: DownloadEntity): DownloadEntity? {
+        if (entity.source != SOURCE_PLAY) return entity
+        val key = taskKey(entity.packageName, entity.versionCode)
+        val fetchedAt = linksFetchedAt[key]
+        val known = splitsByTask.containsKey(key)
+        if (known && fetchedAt != null && now() - fetchedAt < LINK_MAX_AGE_MS) return entity
+        val fresh = runCatching {
+            linkRefresher.get().refresh(entity.packageName, entity.versionCode, entity.source)
+        }.getOrNull()
+        if (fresh == null) {
+            if (known) return entity
+            markFailed(entity.taskId, "Download link expired. Tap Retry to request a fresh one.")
+            return null
+        }
+        splitsByTask[key] = fresh.splits
+        linksFetchedAt[key] = now()
+        val updated = entity.copy(url = fresh.url, updatedAt = now())
+        downloadDao.upsert(updated)
+        return updated
+    }
     private fun taskKey(packageName: String, versionCode: Long): String = "$packageName:$versionCode"
 
     private fun splitFileName(packageName: String, versionCode: Long, splitName: String): String =
@@ -989,6 +1029,8 @@ class DownloadEngine @Inject constructor(
         private const val MIN_SEGMENTED_SIZE = 8L * 1024 * 1024
         private const val SEGMENT_TARGET_SIZE = 8L * 1024 * 1024
         private const val MAX_SEGMENTS = 4
+        /** Google Play delivery links older than this are re-resolved before use. */
+        private const val LINK_MAX_AGE_MS = 10 * 60_000L
         private const val SPLIT_PARALLELISM = 3
         private const val BUFFER_SIZE = 64 * 1024
         private const val QUEUE_POLL_MS = 500L

@@ -1130,8 +1130,9 @@ private fun ReviewAvatar(author: String, avatarUrl: String?) {
 }
 
 /** Compact localized review date, e.g. "Sep 24, 2026". */
+@Composable
 private fun formatReviewDate(millis: Long): String =
-    SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(millis))
+    SimpleDateFormat("d MMM yyyy", androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()).format(Date(millis))
 
 /** Requests the larger variant of Play-hosted screenshots when available. */
 private fun hiResScreenshotUrl(url: String): String =
@@ -1351,8 +1352,9 @@ private fun VersionRow(version: AppVersion, selected: Boolean, installed: Boolea
 }
 
 /** Compact localized date for a version row. */
+@Composable
 private fun formatVersionDate(millis: Long): String =
-    DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(millis))
+    DateFormat.getDateInstance(DateFormat.MEDIUM, androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()).format(Date(millis))
 
 @Composable
 internal fun InfoRow(label: String, value: String) {

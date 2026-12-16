@@ -520,4 +520,20 @@
     <string name="err_play_unreachable">Google Play is unreachable and no other source has this app. Check the connection or sign in.</string>
     <string name="err_not_delivered">No source can deliver this app right now (it may be paid or region-blocked). Try again later or pick another version.</string>
     <string name="err_repo_load">Could not load the repository: %1$s</string>
+    <string name="err_link_expired">Download link expired. Tap Retry to get a fresh one.</string>
+    <string name="downloads_retry_all">Retry all</string>
+    <string name="downloads_speed_fmt">%1$s/s</string>
+    <string name="downloads_eta_fmt">%1$s left</string>
+    <string name="msg_profile_saved">Device profile saved — Google Play uses it right away.</string>
+    <string name="msg_root_granted">Root access granted.</string>
+    <string name="msg_no_root">No su binary found — this device is not rooted (or root is hidden from Nova Store).</string>
+    <string name="msg_repo_added">Repository added.</string>
+    <string name="msg_repos_updated">Repositories updated.</string>
+    <string name="home_update_all_running">Updating apps… you can minimize Nova Store</string>
+    <plurals name="home_updates_count">
+        <item quantity="one">%1$d update available</item>
+        <item quantity="other">%1$d updates available</item>
+    </plurals>
+    <string name="updates_whats_new">What\'s new</string>
+    <string name="updates_no_changelog">The developer did not publish release notes.</string>
 </resources>

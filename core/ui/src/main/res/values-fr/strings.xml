@@ -519,4 +519,21 @@
     <string name="err_play_unreachable">Google Play est injoignable et aucune autre source n\'a cette application. Vérifiez la connexion ou connectez-vous.</string>
     <string name="err_not_delivered">Aucune source ne peut fournir cette application pour le moment (payante ou bloquée dans la région ?). Réessayez plus tard ou choisissez une autre version.</string>
     <string name="err_repo_load">Impossible de charger le dépôt : %1$s</string>
+    <string name="err_link_expired">Le lien de téléchargement a expiré. Appuyez sur Réessayer pour en obtenir un nouveau.</string>
+    <string name="downloads_retry_all">Tout réessayer</string>
+    <string name="downloads_speed_fmt">%1$s/s</string>
+    <string name="downloads_eta_fmt">%1$s restant</string>
+    <string name="msg_profile_saved">Profil d\'appareil enregistré — Google Play l\'utilise immédiatement.</string>
+    <string name="msg_root_granted">Accès root accordé.</string>
+    <string name="msg_no_root">Binaire su introuvable — l\'appareil n\'est pas rooté (ou le root est masqué pour Nova Store).</string>
+    <string name="msg_repo_added">Dépôt ajouté.</string>
+    <string name="msg_repos_updated">Dépôts mis à jour.</string>
+    <string name="home_update_all_running">Mise à jour en cours… vous pouvez réduire Nova Store</string>
+    <plurals name="home_updates_count">
+        <item quantity="one">%1$d mise à jour disponible</item>
+        <item quantity="many">%1$d mises à jour disponibles</item>
+        <item quantity="other">%1$d mises à jour disponibles</item>
+    </plurals>
+    <string name="updates_whats_new">Nouveautés</string>
+    <string name="updates_no_changelog">Le développeur n’a pas publié de notes de version.</string>
 </resources>

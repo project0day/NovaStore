@@ -77,6 +77,13 @@ private data class SideState(
     val names: Map<String, String>,
 )
 
+/** Release notes of one update, loaded on demand. */
+sealed interface ChangelogEntry {
+    data object Loading : ChangelogEntry
+    data object None : ChangelogEntry
+    data class Text(val text: String) : ChangelogEntry
+}
+
 @HiltViewModel
 class UpdatesViewModel @Inject constructor(
     private val checkForUpdates: CheckForUpdatesUseCase,
@@ -111,6 +118,25 @@ class UpdatesViewModel @Inject constructor(
      * Other repositories that offer a NEWER, installable build of the same
      * app (same signing key as the installed one — Android refuses others).
      */
+    /** "What's new" per package, loaded when the user expands it. */
+    private val changelogState = MutableStateFlow<Map<String, ChangelogEntry>>(emptyMap())
+    val changelogs: StateFlow<Map<String, ChangelogEntry>> = changelogState
+
+    /** Loads the release notes of an update once (details lookup, cached for the screen). */
+    fun loadChangelog(packageName: String) {
+        if (changelogState.value.containsKey(packageName)) return
+        changelogState.value = changelogState.value + (packageName to ChangelogEntry.Loading)
+        viewModelScope.launch {
+            val details = catalogRepository.getAppDetails(packageName)
+            val raw = (details as? com.novastore.app.core.common.AppResult.Success)?.value?.changelog
+            val text = raw?.let {
+                android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim()
+            }?.takeIf { it.isNotBlank() }
+            changelogState.value = changelogState.value +
+                (packageName to if (text != null) ChangelogEntry.Text(text) else ChangelogEntry.None)
+        }
+    }
+
     fun loadAlternatives(candidate: UpdateCandidate) {
         val pkg = candidate.installed.packageName
         viewModelScope.launch {

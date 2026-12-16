@@ -15,4 +15,8 @@
     <string name="summary_failed_title">Échecs de mise à jour : %1$d</string>
     <string name="summary_waiting">%1$d en attente</string>
     <string name="summary_failed">%1$d échec(s)</string>
+    <string name="channel_updates">Mises à jour</string>
+    <string name="channel_downloads">Téléchargements</string>
+    <string name="channel_installation">Installation</string>
+    <string name="channel_errors">Erreurs</string>
 </resources>

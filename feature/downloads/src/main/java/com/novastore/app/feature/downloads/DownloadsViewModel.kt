@@ -59,6 +59,12 @@ class DownloadsViewModel @Inject constructor(
         viewModelScope.launch { downloadRequester.retry(packageName) }
     }
 
+    /** Retries every failed or cancelled download at once. */
+    fun retryAllFailed() {
+        val failed = uiState.value.failed.map { it.packageName }.distinct()
+        viewModelScope.launch { failed.forEach { downloadRequester.retry(it) } }
+    }
+
     /** Removes every completed download (rows + APK files). */
     fun clearCompleted() {
         viewModelScope.launch { downloadRequester.clearCompleted() }
