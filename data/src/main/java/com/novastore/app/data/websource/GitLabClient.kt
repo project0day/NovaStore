@@ -44,7 +44,7 @@ class GitLabClient @Inject constructor(
 
     private val searchCache = ConcurrentHashMap<String, Pair<Long, List<RemoteApp>>>()
     private val projectCache = ConcurrentHashMap<Long, Pair<Long, RemoteAppDetails?>>()
-    private val releasesCache = ConcurrentHashMap<Long, Pair<Long, List<AppVersion>>>()
+    private val releasesCache = ConcurrentHashMap<String, Pair<Long, List<Pair<AppVersion, Boolean>>>>()
 
     // ------------------------------------------------------------------
     // Search
@@ -73,6 +73,11 @@ class GitLabClient @Inject constructor(
             val project = projects.optJSONObject(i) ?: continue
             val stars = project.optLong("star_count", 0)
             if (stars < MIN_STARS) continue
+            if (project.optBoolean("archived")) continue
+            // Junk projects: names like "0", "test", or nothing to describe them.
+            val name = project.optString("name").trim()
+            if (name.length < 2 || name.all { it.isDigit() } || JUNK_NAME.matches(name)) continue
+            if (project.optString("description").isBlank()) continue
             apps += projectToRemoteApp(project)
         }
         return apps.take(SEARCH_LIMIT)
@@ -147,51 +152,83 @@ class GitLabClient @Inject constructor(
     // Releases → versions
     // ------------------------------------------------------------------
 
-    suspend fun releases(projectId: Long, packageName: String): List<AppVersion> = withContext(dispatcherProvider.io) {
-        val cached = releasesCache[projectId]
-        if (cached != null && System.currentTimeMillis() - cached.first < RELEASES_TTL) {
-            return@withContext cached.second
-        }
-        val versions = runCatching { fetchReleases(projectId, packageName) }.getOrDefault(emptyList())
-        releasesCache[projectId] = System.currentTimeMillis() to versions
-        if (releasesCache.size > RELEASES_CACHE_MAX) {
-            releasesCache.entries.sortedBy { it.value.first }.take(12).forEach { releasesCache.remove(it.key) }
-        }
-        versions
+    suspend fun releases(projectId: Long, packageName: String): List<AppVersion> =
+        releasesFor(projectId.toString(), packageName)
+
+    /**
+     * Releases of a project given by numeric id OR by its path
+     * ("group/project"), which the GitLab API accepts in the same place.
+     */
+    suspend fun releasesFor(locator: String, packageName: String): List<AppVersion> =
+        entries(locator, packageName).map { it.first }
+
+    /** Versions to update an installed copy from: no upcoming releases. */
+    suspend fun updateVersionsFor(locator: String, packageName: String): List<AppVersion> {
+        val all = entries(locator, packageName)
+        return (all.filterNot { it.second }.ifEmpty { all }).map { it.first }
     }
 
-    private fun fetchReleases(projectId: Long, packageName: String): List<AppVersion> {
-        val releases = getJsonArray("$API/projects/$projectId/releases?per_page=30") ?: return emptyList()
-        val versions = mutableListOf<AppVersion>()
+    /** Project details by numeric id or path. */
+    suspend fun detailsFor(locator: String): RemoteAppDetails? = withContext(dispatcherProvider.io) {
+        locator.toLongOrNull()?.let { return@withContext details(it) }
+        getJsonObject("$API/projects/${urlEncode(locator)}")?.let { buildDetails(it) }
+    }
+
+    /** "https://gitlab.com/group/sub/project(/-/anything)" → "group/sub/project". */
+    fun projectPathFromUrl(url: String): String? {
+        val m = GITLAB_URL.find(url.trim()) ?: return null
+        return m.groupValues[1].substringBefore("/-/").trimEnd('/').removeSuffix(".git")
+            .takeIf { it.count { c -> c == '/' } >= 1 }
+    }
+
+    private suspend fun entries(locator: String, packageName: String): List<Pair<AppVersion, Boolean>> =
+        withContext(dispatcherProvider.io) {
+            val key = "$locator|$packageName"
+            val cached = releasesCache[key]
+            if (cached != null && System.currentTimeMillis() - cached.first < RELEASES_TTL) {
+                return@withContext cached.second
+            }
+            val fresh = runCatching { fetchReleases(locator, packageName) }.getOrNull()
+                ?: return@withContext cached?.second.orEmpty()
+            releasesCache[key] = System.currentTimeMillis() to fresh
+            if (releasesCache.size > RELEASES_CACHE_MAX) {
+                releasesCache.entries.sortedBy { it.value.first }.take(12).forEach { releasesCache.remove(it.key) }
+            }
+            fresh
+        }
+
+    private fun fetchReleases(locator: String, packageName: String): List<Pair<AppVersion, Boolean>>? {
+        val releases = getJsonArray("$API/projects/${urlEncode(locator)}/releases?per_page=30") ?: return null
+        val project = locator.substringAfterLast('/').takeIf { locator.contains('/') }
+        val versions = mutableListOf<Pair<AppVersion, Boolean>>()
         for (i in 0 until releases.length()) {
             val release = releases.optJSONObject(i) ?: continue
             val tagName = release.optString("tag_name")
             val links = release.optJSONObject("assets")?.optJSONArray("links") ?: continue
             val committedAt = parseIsoDate(release.optString("released_at") ?: release.optString("created_at"))
-            for (l in 0 until links.length()) {
-                val link = links.optJSONObject(l) ?: continue
-                val name = link.optString("name", "")
-                val url = (link.optString("direct_asset_url").takeIf { it.isNotBlank() }
-                    ?: link.optString("url"))
-                val lower = name.lowercase()
-                if (!lower.endsWith(".apk") && !lower.endsWith(".apkm")) continue
-                if (url.isBlank()) continue
-                versions += AppVersion(
-                    packageName = packageName,
-                    versionCode = syntheticVersionCode(tagName, versions.size),
-                    versionName = tagName.removePrefix("v").ifBlank { null },
-                    source = SOURCE_GITLAB,
-                    size = link.optLong("size", 0).takeIf { it > 0 },
-                    downloadUrl = url,
-                    sha256 = null,
-                    minSdk = null,
-                    targetSdk = null,
-                    addedAt = committedAt,
-                    artifactType = if (lower.endsWith(".apkm")) ArtifactType.APK_SET else ArtifactType.APK,
-                    signer = null,
-                    nativeCode = emptyList(),
-                )
+            val apks = (0 until links.length()).mapNotNull { links.optJSONObject(it) }.filter { link ->
+                val url = link.optString("direct_asset_url").ifBlank { link.optString("url") }
+                url.isNotBlank()
             }
+            // One build per release: the one for this phone's CPU.
+            val link = ReleaseAssets.pick(apks, project) { it.optString("name", "") } ?: continue
+            val url = link.optString("direct_asset_url").ifBlank { link.optString("url") }
+            val id = link.optLong("id", 0)
+            versions += AppVersion(
+                packageName = packageName,
+                versionCode = if (id > 0) id else syntheticVersionCode(tagName, versions.size),
+                versionName = tagName.removePrefix("v").ifBlank { null },
+                source = SOURCE_GITLAB,
+                size = link.optLong("size", 0).takeIf { it > 0 },
+                downloadUrl = url,
+                sha256 = null,
+                minSdk = null,
+                targetSdk = null,
+                addedAt = committedAt,
+                artifactType = ArtifactType.APK,
+                signer = null,
+                nativeCode = emptyList(),
+            ) to release.optBoolean("upcoming_release")
         }
         return versions.take(VERSIONS_LIMIT)
     }
@@ -252,6 +289,8 @@ class GitLabClient @Inject constructor(
         const val API = "https://gitlab.com/api/v4"
         const val NOVA_UA = "NovaStore/5.0 (Android app catalog client)"
         const val MIN_STARS = 2
+        val JUNK_NAME = Regex("""(?i)(test|tests|demo|sample|example|tmp|temp|untitled|my-?project|hello-?world)""")
+        val GITLAB_URL = Regex("""(?i)^(?:https?://)?(?:www\.)?gitlab\.com/([A-Za-z0-9._/-]+)""")
         const val SEARCH_LIMIT = 10
         const val VERSIONS_LIMIT = 12
         const val SEARCH_TTL = 10 * 60 * 1000L

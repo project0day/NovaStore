@@ -49,7 +49,7 @@ class GitHubClient @Inject constructor(
 
     private val searchCache = ConcurrentHashMap<String, Pair<Long, List<RemoteApp>>>()
     private val repoCache = ConcurrentHashMap<String, Pair<Long, RepoMeta?>>()
-    private val releasesCache = ConcurrentHashMap<String, Pair<Long, List<AppVersion>>>()
+    private val releasesCache = ConcurrentHashMap<String, Pair<Long, List<ReleaseEntry>>>()
 
     data class RepoMeta(
         val fullName: String,
@@ -184,37 +184,47 @@ class GitHubClient @Inject constructor(
     // Releases → versions
     // ------------------------------------------------------------------
 
-    suspend fun releases(fullName: String): List<AppVersion> = withContext(dispatcherProvider.io) {
+    suspend fun releases(fullName: String): List<AppVersion> = releaseEntries(fullName).map { it.version }
+
+    /**
+     * Versions to UPDATE an installed copy from: stable releases only, unless
+     * the project publishes nothing but pre-releases.
+     */
+    suspend fun updateVersions(fullName: String): List<AppVersion> {
+        val entries = releaseEntries(fullName)
+        return (entries.filterNot { it.prerelease }.ifEmpty { entries }).map { it.version }
+    }
+
+    private data class ReleaseEntry(val version: AppVersion, val prerelease: Boolean)
+
+    private suspend fun releaseEntries(fullName: String): List<ReleaseEntry> = withContext(dispatcherProvider.io) {
         val cached = releasesCache[fullName]
         if (cached != null && System.currentTimeMillis() - cached.first < RELEASES_TTL) {
             return@withContext cached.second
         }
-        val versions = runCatching { fetchReleases(fullName) }.getOrDefault(emptyList())
-        releasesCache[fullName] = System.currentTimeMillis() to versions
+        val entries = runCatching { fetchReleases(fullName) }.getOrNull()
+            ?: return@withContext cached?.second.orEmpty() // a failure keeps the last answer
+        releasesCache[fullName] = System.currentTimeMillis() to entries
         if (releasesCache.size > RELEASES_CACHE_MAX) {
             releasesCache.entries.sortedBy { it.value.first }.take(12).forEach { releasesCache.remove(it.key) }
         }
-        versions
+        entries
     }
 
-    private fun fetchReleases(fullName: String): List<AppVersion> {
-        val releases = getJsonArray("$API/repos/${repoPath(fullName)}/releases?per_page=30") ?: return emptyList()
-        val versions = mutableListOf<AppVersion>()
+    private fun fetchReleases(fullName: String): List<ReleaseEntry>? {
+        val releases = getJsonArray("$API/repos/${repoPath(fullName)}/releases?per_page=30") ?: return null
+        val entries = mutableListOf<ReleaseEntry>()
         val pkg = syntheticPackage(fullName)
+        val project = fullName.substringAfter('/')
         for (i in 0 until releases.length()) {
             val release = releases.optJSONObject(i) ?: continue
+            if (release.optBoolean("draft")) continue
             val assets = release.optJSONArray("assets") ?: continue
             val apks = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
-                .filter { it.optString("name", "").lowercase().endsWith(".apk") }
-            // One build per release: the one for this phone's CPU. Releases
-            // often ship arm64 / armv7 / x86 / universal (and debug) APKs side
-            // by side; the newest file is not necessarily one this phone runs.
-            val asset = apks.mapNotNull { a -> assetScore(a.optString("name", "").lowercase())?.let { a to it } }
-                .maxByOrNull { it.second }?.first ?: continue
-            run {
-                val name = asset.optString("name", "")
-                val lower = name.lowercase()
-                versions += AppVersion(
+            // One build per release: the one for this phone's CPU.
+            val asset = ReleaseAssets.pick(apks, project) { it.optString("name", "") } ?: continue
+            entries += ReleaseEntry(
+                version = AppVersion(
                     packageName = pkg,
                     versionCode = asset.optLong("id", 0),
                     versionName = release.optString("tag_name").removePrefix("v").ifBlank { null },
@@ -228,11 +238,12 @@ class GitHubClient @Inject constructor(
                     artifactType = ArtifactType.APK,
                     signer = null,
                     nativeCode = emptyList(),
-                )
-            }
+                ),
+                prerelease = release.optBoolean("prerelease"),
+            )
         }
         // newest assets carry the highest ids
-        return versions.sortedByDescending { it.versionCode }.take(VERSIONS_LIMIT)
+        return entries.sortedByDescending { it.version.versionCode }.take(VERSIONS_LIMIT)
     }
 
     // ------------------------------------------------------------------
@@ -243,23 +254,6 @@ class GitHubClient @Inject constructor(
     private fun fastlaneIcon(fullName: String): String =
         "https://raw.githubusercontent.com/${repoPath(fullName)}/HEAD/fastlane/metadata/android/en-US/images/icon.png"
 
-    /**
-     * Ranks a release APK for this device; null = cannot run here. ABI-specific
-     * builds for this CPU beat universal ones, which beat unmarked ones;
-     * debug / test builds come last.
-     */
-    private fun assetScore(name: String): Int? {
-        val abis = android.os.Build.SUPPORTED_ABIS.map { it.lowercase() }
-        val marks = ABI_MARKS.filter { (_, tokens) -> tokens.any { name.contains(it) } }.map { it.first }
-        var score = when {
-            marks.isEmpty() -> if (name.contains("universal")) 50 else 40
-            marks.any { it in abis } -> 100 - abis.indexOfFirst { it in marks }.coerceAtLeast(0) * 10
-            else -> return null
-        }
-        if (name.contains("debug") || Regex("[-_.]test").containsMatchIn(name)) score -= 30
-        return score
-    }
-
     /** `owner/repo` → stable catalog key `github.owner.repo` (dots normalized). */
     fun syntheticPackage(fullName: String): String =
         "github." + fullName.lowercase().replace('/', '.')
@@ -268,8 +262,19 @@ class GitHubClient @Inject constructor(
 
     fun fullNameOf(packageName: String): String? {
         if (!isSyntheticPackage(packageName)) return null
-        return packageName.removePrefix("github.").replace('.', '/', ignoreCase = false)
-            .takeIf { it.contains('/') }
+        // GitHub owners never contain dots; repository names may ("foo.bar").
+        val rest = packageName.removePrefix("github.")
+        val dot = rest.indexOf('.').takeIf { it > 0 } ?: return null
+        return rest.substring(0, dot) + "/" + rest.substring(dot + 1)
+    }
+
+    /** "https://github.com/owner/repo(.git)(/anything)" → "owner/repo". */
+    fun fullNameFromUrl(url: String): String? {
+        val m = GITHUB_URL.find(url.trim()) ?: return null
+        val owner = m.groupValues[1]
+        val repo = m.groupValues[2].removeSuffix(".git")
+        if (owner.isBlank() || repo.isBlank()) return null
+        return "$owner/$repo"
     }
 
     private fun getJsonArray(url: String): JSONArray? = try {
@@ -314,13 +319,7 @@ class GitHubClient @Inject constructor(
         const val NOT_LIBRARIES = "-topic:library -topic:android-library -topic:sdk"
         /** Repository names that are libraries / SDKs, not installable apps. */
         val LIBRARY_NAME = Regex("(?i)(library|-lib$|^lib-|sdk|helper|-plugin|demo|sample|example|tutorial)")
-        /** ABI → file-name tokens; order matters: "arm64" must not count as "armeabi". */
-        val ABI_MARKS = listOf(
-            "arm64-v8a" to listOf("arm64", "aarch64", "armv8"),
-            "armeabi-v7a" to listOf("armeabi-v7a", "armeabi", "armv7", "arm32"),
-            "x86_64" to listOf("x86_64", "x64", "amd64"),
-            "x86" to listOf("x86.", "x86-", "x86_", "-x86", "_x86", "i686"),
-        )
+        val GITHUB_URL = Regex("""(?i)^(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)""")
         const val APP_LANGUAGES = "language:Kotlin language:Java language:Dart"
         const val SEARCH_LIMIT = 30
         const val VERSIONS_LIMIT = 12

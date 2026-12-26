@@ -93,6 +93,10 @@
     <string name="install_banner_allow">Разрешить</string>
     <string name="details_screenshots">Фотографии</string>
     <string name="details_about">Об этом приложении</string>
+    <string name="details_release_updates">Обновления со страницы релизов</string>
+    <string name="details_release_stop">Отключить</string>
+    <string name="details_release_explicit">Nova установила приложение отсюда и следит за новыми релизами.</string>
+    <string name="details_release_auto">Найдено автоматически: репозиторий приложения указывает на этот проект. Nova следит за новыми релизами.</string>
     <string name="details_whats_new">Что нового</string>
     <string name="details_versions">Доступные версии</string>
     <string name="details_version_code">Код версии %1$d · %2$s</string>
@@ -283,6 +287,8 @@
     <string name="sources_github_desc">Open-source приложения, публикуемые APK-релизами</string>
     <string name="sources_gitlab">Релизы GitLab</string>
     <string name="sources_gitlab_desc">Приложения из релизов GitLab</string>
+    <string name="sources_codeberg">Релизы Codeberg</string>
+    <string name="sources_codeberg_desc">Приложения из релизов Codeberg</string>
     <string name="sources_fdroid_repos">Репозитории F-Droid</string>
     <string name="sources_fdroid_repos_desc">Родные open-source репозитории с проверенными сборками</string>
     <string name="sources_session_provider">URL провайдера сессии</string>
@@ -498,6 +504,7 @@
     <string name="err_paid">Приложение платное в Google Play, и бесплатного источника нет.</string>
     <string name="err_version_mismatch">У скачанного файла не та версия, что ожидалась.</string>
     <string name="err_scan_running">Проверка обновлений уже идёт.</string>
+    <string name="err_release_not_newer">Эта или более новая версия приложения уже установлена.</string>
     <string name="err_repos_disabled">Все репозитории выключены. Включите хотя бы один в настройках.</string>
     <string name="err_empty_file">Сервер прислал пустой файл.</string>
     <string name="err_not_package">Скачанный файл не является пакетом приложения.</string>

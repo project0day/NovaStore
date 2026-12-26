@@ -68,6 +68,8 @@ data class AppDetailsUiState(
     val loading: Boolean = true,
     val details: RemoteAppDetails? = null,
     val installed: InstalledApp? = null,
+    /** The release page (GitHub / GitLab / Codeberg) this app's updates come from, if any. */
+    val releaseLink: com.novastore.app.domain.repository.ReleaseTrackingRepository.Link? = null,
     /** The version Nova Store would install: compatible device, matching signature. */
     val bestVersion: AppVersion? = null,
     val action: DetailsAction = DetailsAction.UNAVAILABLE,
@@ -107,6 +109,7 @@ class AppDetailsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val settingsDataStore: com.novastore.app.core.datastore.SettingsDataStore,
     private val catalogRepository: com.novastore.app.domain.repository.CatalogRepository,
+    private val releaseTracking: com.novastore.app.domain.repository.ReleaseTrackingRepository,
     downloadQueue: GetDownloadQueueUseCase,
 ) : ViewModel() {
 
@@ -114,6 +117,13 @@ class AppDetailsViewModel @Inject constructor(
     val uiState: StateFlow<AppDetailsUiState> = state.asStateFlow()
 
     private var packageName: String? = null
+
+    /**
+     * The installed package behind this page. Same as [packageName], except
+     * for release-page apps (`github.owner.repo`): their real package is
+     * known once Nova installed them.
+     */
+    private var installedPackage: String? = null
 
     /**
      * Live download task for the app on screen — REAL progress (percent,
@@ -159,6 +169,7 @@ class AppDetailsViewModel @Inject constructor(
             return
         }
         packageName = pkg
+        installedPackage = pkg
         packageFlow.value = pkg
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -172,14 +183,25 @@ class AppDetailsViewModel @Inject constructor(
                     reviewsLoading = false,
                     preview = catalogRepository.preview(pkg),
                     details = null,
+                    releaseLink = null,
                 )
             }
             // Everything starts at once: reviews no longer wait for the page.
             // Synthetic GitHub/GitLab release apps have no Play review feed.
-            if (!pkg.startsWith("github.") && !pkg.startsWith("gitlab.")) {
+            val releaseKey = com.novastore.app.core.model.isReleaseCatalogKey(pkg)
+            if (!releaseKey) {
                 loadReviews(pkg)
             }
-            val installedLookup = async { installedAppsRepository.refresh(pkg) }
+            val installedLookup = async {
+                val real = if (releaseKey) runCatching { releaseTracking.packageFor(pkg) }.getOrNull() else pkg
+                installedPackage = real
+                real?.let { installedAppsRepository.refresh(it) }
+            }
+            launch {
+                installedLookup.await()
+                val link = runCatching { releaseTracking.linkFor(installedPackage ?: pkg) }.getOrNull()
+                if (packageName == pkg) state.update { it.copy(releaseLink = link) }
+            }
             try {
                 getAppDetails.progressive(pkg).collect { details ->
                     val installed = installedLookup.await()
@@ -281,7 +303,10 @@ class AppDetailsViewModel @Inject constructor(
                         is InstallResult.Cancelled -> DetailsNotice.InstallCancelled
                         is InstallResult.Failure -> DetailsNotice.InstallFailed
                     }
-                    val refreshed = installedAppsRepository.refresh(version.packageName)
+                    // Release-page apps install under their real package.
+                    val realPackage = verified.plan.packageName
+                    if (realPackage != version.packageName) installedPackage = realPackage
+                    val refreshed = installedAppsRepository.refresh(realPackage)
                     state.update { resolve(it.copy(installed = refreshed, busy = false, notice = notice)) }
                 }
             }
@@ -362,6 +387,9 @@ class AppDetailsViewModel @Inject constructor(
 
     /** Mirror codes are not Android versionCodes: their NAME must be newer. */
     private fun isNewerThanInstalled(version: AppVersion, installed: InstalledApp): Boolean {
+        if (version.source in com.novastore.app.core.model.RELEASE_SOURCES) {
+            return com.novastore.app.core.model.ReleaseVersions.isNewer(installed.versionName, version.versionName) == true
+        }
         if (isMirrorSource(version.source)) {
             val available = normalize(version.versionName) ?: return false
             val current = normalize(installed.versionName) ?: return false
@@ -391,7 +419,7 @@ class AppDetailsViewModel @Inject constructor(
 
     /** Opens the Android uninstall confirmation for this package. */
     fun uninstall() {
-        val pkg = packageName ?: return
+        val pkg = installedPackage ?: packageName ?: return
         viewModelScope.launch {
             when (val result = installedAppsRepository.uninstall(pkg)) {
                 is AppResult.Failure -> state.update { it.copy(error = result.error.localizedMessage) }
@@ -402,7 +430,7 @@ class AppDetailsViewModel @Inject constructor(
 
     /** Launches the app's main activity. */
     fun openApp() {
-        val pkg = packageName ?: return
+        val pkg = installedPackage ?: packageName ?: return
         viewModelScope.launch {
             when (val result = installedAppsRepository.openApp(pkg)) {
                 is AppResult.Failure -> state.update { it.copy(error = result.error.localizedMessage) }
@@ -413,7 +441,7 @@ class AppDetailsViewModel @Inject constructor(
 
     /** Opens the system App info settings page. */
     fun openAppSettings() {
-        val pkg = packageName ?: return
+        val pkg = installedPackage ?: packageName ?: return
         viewModelScope.launch {
             when (val result = installedAppsRepository.openAppSettings(pkg)) {
                 is AppResult.Failure -> state.update { it.copy(error = result.error.localizedMessage) }
@@ -422,9 +450,18 @@ class AppDetailsViewModel @Inject constructor(
         }
     }
 
+    /** Stops following release-page updates for the installed app on this page. */
+    fun stopReleaseUpdates() {
+        val pkg = installedPackage ?: packageName ?: return
+        viewModelScope.launch {
+            runCatching { releaseTracking.untrack(pkg) }
+            state.update { it.copy(releaseLink = null) }
+        }
+    }
+
     /** Re-reads the installed state (e.g. after returning from the system dialog). */
     fun refreshInstalledState() {
-        val pkg = packageName ?: return
+        val pkg = installedPackage ?: packageName ?: return
         viewModelScope.launch {
             val installed = installedAppsRepository.refresh(pkg)
             state.update { it.copy(installed = installed).let(::resolve) }

@@ -63,4 +63,7 @@ abstract class DataModule {
 
     @Binds
     abstract fun bindPackageTrustRepository(impl: com.novastore.app.data.repository.PackageTrustRepositoryImpl): com.novastore.app.domain.repository.PackageTrustRepository
+
+    @Binds
+    abstract fun bindReleaseTrackingRepository(impl: com.novastore.app.data.repository.ReleaseTrackingRepositoryImpl): com.novastore.app.domain.repository.ReleaseTrackingRepository
 }

@@ -57,6 +57,8 @@ data class SettingsUiState(
     val githubCatalogEnabled: Boolean = true,
     /** GitLab releases catalog in search and details. */
     val gitlabCatalogEnabled: Boolean = true,
+    /** Codeberg releases catalog in search and details. */
+    val codebergCatalogEnabled: Boolean = true,
     // --- Appearance ---
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accentPalette: AccentPalette = AccentPalette.EMERALD,
@@ -158,9 +160,9 @@ class SettingsViewModel @Inject constructor(
                 settingsDataStore.apkPureMirrorEnabled,
                 settingsDataStore.apkComboMirrorEnabled,
                 settingsDataStore.githubCatalogEnabled,
-                settingsDataStore.gitlabCatalogEnabled,
-            ) { webCatalog, mirror, combo, github, gitlab ->
-                SourceToggles(webCatalog, mirror, combo, github, gitlab)
+                combine(settingsDataStore.gitlabCatalogEnabled, settingsDataStore.codebergCatalogEnabled) { a, b -> a to b },
+            ) { webCatalog, mirror, combo, github, forges ->
+                SourceToggles(webCatalog, mirror, combo, github, forges.first, forges.second)
             },
         ) { profile, dispenser, playUpdates, profiles, sources ->
             PlaySettings(
@@ -174,6 +176,7 @@ class SettingsViewModel @Inject constructor(
                 apkComboMirrorEnabled = sources.apkComboMirrorEnabled,
                 githubCatalogEnabled = sources.githubCatalogEnabled,
                 gitlabCatalogEnabled = sources.gitlabCatalogEnabled,
+                codebergCatalogEnabled = sources.codebergCatalogEnabled,
             )
         },
         combine(
@@ -204,6 +207,7 @@ class SettingsViewModel @Inject constructor(
             apkComboMirrorEnabled = play.apkComboMirrorEnabled,
             githubCatalogEnabled = play.githubCatalogEnabled,
             gitlabCatalogEnabled = play.gitlabCatalogEnabled,
+            codebergCatalogEnabled = play.codebergCatalogEnabled,
             themeMode = appearance.first,
             accentPalette = appearance.second,
             appLanguage = appearance.third,
@@ -222,6 +226,7 @@ class SettingsViewModel @Inject constructor(
         val apkComboMirrorEnabled: Boolean,
         val githubCatalogEnabled: Boolean,
         val gitlabCatalogEnabled: Boolean,
+        val codebergCatalogEnabled: Boolean,
     )
 
     /** The five source toggles, bundled to respect the 5-flow combine limit. */
@@ -231,6 +236,7 @@ class SettingsViewModel @Inject constructor(
         val apkComboMirrorEnabled: Boolean,
         val githubCatalogEnabled: Boolean,
         val gitlabCatalogEnabled: Boolean,
+        val codebergCatalogEnabled: Boolean,
     )
 
     // ------------------------------------------------------------------
@@ -297,6 +303,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsDataStore.setGithubCatalogEnabled(enabled)
         }
+    }
+
+    /** Codeberg releases catalog: searchable apps installable from Codeberg releases. */
+    fun setCodebergCatalogEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setCodebergCatalogEnabled(enabled) }
     }
 
     /** GitLab releases catalog: searchable apps installable from GitLab Releases. */

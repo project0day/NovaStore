@@ -84,6 +84,7 @@ private val SEARCH_SOURCE_FILTERS: List<String?> = listOf(
     SOURCE_FDROID,
     SOURCE_GITHUB,
     SOURCE_GITLAB,
+    com.novastore.app.core.model.SOURCE_CODEBERG,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -588,5 +589,6 @@ private fun sourceFilterLabel(source: String?): String = when (source) {
     SOURCE_FDROID -> "F-Droid"
     SOURCE_GITHUB -> "GitHub"
     SOURCE_GITLAB -> "GitLab"
+    com.novastore.app.core.model.SOURCE_CODEBERG -> "Codeberg"
     else -> source
 }

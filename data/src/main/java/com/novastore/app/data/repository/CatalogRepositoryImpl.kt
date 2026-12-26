@@ -62,6 +62,7 @@ class CatalogRepositoryImpl @Inject constructor(
     private val apkComboClient: ApkComboClient,
     private val gitHubClient: GitHubClient,
     private val gitLabClient: GitLabClient,
+    private val codebergClient: com.novastore.app.data.websource.CodebergClient,
     private val playReviewsClient: PlayReviewsClient,
     private val settingsDataStore: SettingsDataStore,
     private val screenshotProber: FdroidScreenshotProber,
@@ -238,6 +239,8 @@ class CatalogRepositoryImpl @Inject constructor(
         var playWeb: List<RemoteApp> = emptyList()
         var github: List<RemoteApp> = emptyList()
         var gitlab: List<RemoteApp> = emptyList()
+        var codeberg: List<RemoteApp> = emptyList()
+        var linked: RemoteApp? = null
 
         // Network answers wait for the local catalog, so the list never
         // shows Play results first and then jumps when local ones land.
@@ -247,7 +250,8 @@ class CatalogRepositoryImpl @Inject constructor(
             localDone.await()
             val merged = lock.withLock {
                 update()
-                mergeSearch(query, fdroid, listOfNotNull(exactPlay) + playNative + playWeb, github + gitlab)
+                mergeSearch(query, fdroid, listOfNotNull(exactPlay) + playNative + playWeb, github + gitlab + codeberg)
+                    .let { list -> linked?.let { link -> listOf(link) + list.filterNot { it.packageName == link.packageName } } ?: list }
             }
             send(merged)
         }
@@ -292,6 +296,21 @@ class CatalogRepositoryImpl @Inject constructor(
             if (!settingsDataStore.gitlabCatalogEnabledSnapshot()) return@launch
             val found = timed(DEV_SEARCH_TIMEOUT_MS) { gitLabClient.search(query) }.orEmpty()
             if (found.isNotEmpty()) publish { gitlab = found }
+        }
+        launch(dispatcherProvider.io) {
+            if (!settingsDataStore.codebergCatalogEnabledSnapshot()) return@launch
+            // Codeberg's own search is often closed to anonymous clients (429):
+            // repository indexes that name a Codeberg project fill in.
+            val found = timed(DEV_SEARCH_TIMEOUT_MS) { codebergClient.search(query) }.orEmpty()
+                .ifEmpty { codebergFromCatalog(query) }
+            if (found.isNotEmpty()) publish { codeberg = found }
+        }
+        // A pasted repository link opens that project directly.
+        if (REPO_LINK.containsMatchIn(trimmed)) {
+            launch(dispatcherProvider.io) {
+                val app = timed(DEV_SEARCH_TIMEOUT_MS) { appFromLink(trimmed) }
+                if (app != null) publish { linked = app }
+            }
         }
     }.buffer(kotlinx.coroutines.channels.Channel.CONFLATED)
 
@@ -341,6 +360,7 @@ class CatalogRepositoryImpl @Inject constructor(
         val result: RemoteAppDetails? = when {
             gitHubClient.isSyntheticPackage(packageName) -> githubDetails(packageName)
             gitLabClient.isSyntheticPackage(packageName) -> gitlabDetails(packageName)
+            codebergClient.isSyntheticPackage(packageName) -> codebergDetails(packageName)
             else -> {
                 val localApp = runCatching { catalogDao.getApp(packageName) }.getOrNull()
                 val local = localApp?.let { remoteDetails(it, catalogDao.getVersions(packageName)) }
@@ -409,6 +429,41 @@ class CatalogRepositoryImpl @Inject constructor(
         return details.copy(versions = releases)
     }
 
+    private suspend fun codebergDetails(packageName: String): RemoteAppDetails? {
+        val fullName = codebergClient.fullNameOf(packageName) ?: return null
+        val details = runCatching { codebergClient.details(fullName) }.getOrNull() ?: return null
+        val releases = runCatching { codebergClient.releases(fullName) }.getOrDefault(emptyList())
+        return details.copy(versions = releases)
+    }
+
+    /** Catalog apps whose source code lives on Codeberg, as Codeberg release entries. */
+    private suspend fun codebergFromCatalog(query: String): List<RemoteApp> =
+        runCatching { searchCatalog(query) }.getOrDefault(emptyList())
+            .mapNotNull { entity ->
+                val fullName = entity.sourceCodeUrl?.let { codebergClient.fullNameFromUrl(it) } ?: return@mapNotNull null
+                RemoteApp(
+                    packageName = codebergClient.syntheticPackage(fullName),
+                    name = entity.name,
+                    summary = entity.summary,
+                    developer = entity.developer ?: fullName.substringBefore('/'),
+                    iconUrl = entity.iconUrl,
+                    license = entity.license,
+                    categories = listOf("Codeberg"),
+                    source = com.novastore.app.core.model.SOURCE_CODEBERG,
+                    updatedMillis = entity.lastUpdatedAt,
+                )
+            }
+            .distinctBy { it.packageName }
+            .take(30)
+
+    /** A GitHub / GitLab / Codeberg repository link → that project as a catalog entry. */
+    private suspend fun appFromLink(text: String): RemoteApp? {
+        gitHubClient.fullNameFromUrl(text)?.let { return gitHubClient.details(it)?.app }
+        codebergClient.fullNameFromUrl(text)?.let { return codebergClient.details(it)?.app }
+        gitLabClient.projectPathFromUrl(text)?.let { return gitLabClient.detailsFor(it)?.app }
+        return null
+    }
+
     private suspend fun gitlabDetails(packageName: String): RemoteAppDetails? {
         val projectId = gitLabClient.projectIdOf(packageName) ?: return null
         val details = runCatching { gitLabClient.details(projectId) }.getOrNull() ?: return null
@@ -418,7 +473,7 @@ class CatalogRepositoryImpl @Inject constructor(
 
     override suspend fun getReviews(packageName: String): List<AppReview> =
         withContext(dispatcherProvider.io) {
-            if (gitHubClient.isSyntheticPackage(packageName) || gitLabClient.isSyntheticPackage(packageName)) {
+            if (com.novastore.app.core.model.isReleaseCatalogKey(packageName)) {
                 return@withContext emptyList()
             }
             val language = settingsDataStore.appLanguage.first()
@@ -547,6 +602,7 @@ class CatalogRepositoryImpl @Inject constructor(
         const val LANDING_PEEK_BYTES = 512L * 1024
         val STORE_LINK_IN_PAGE = Regex("""(https://play\.google\.com/store/apps/details\?id=[A-Za-z0-9._]+|market://details\?id=[A-Za-z0-9._]+)""")
         const val ENRICH_TIMEOUT_MS = 8_000L
+        val REPO_LINK = Regex("""(?i)(github\.com|gitlab\.com|codeberg\.org)/[^/\s]+/[^/\s]+""")
         val PACKAGE_NAME = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
     }
 }

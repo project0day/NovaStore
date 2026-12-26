@@ -93,6 +93,10 @@
     <string name="install_banner_allow">Permitir</string>
     <string name="details_screenshots">Fotos</string>
     <string name="details_about">Acerca de esta aplicación</string>
+    <string name="details_release_updates">Actualizaciones desde la página de versiones</string>
+    <string name="details_release_stop">Desactivar</string>
+    <string name="details_release_explicit">Nova instaló la app desde aquí y vigila sus nuevas versiones.</string>
+    <string name="details_release_auto">Encontrado automáticamente: el repositorio de la app indica este proyecto. Nova vigila sus nuevas versiones.</string>
     <string name="details_whats_new">Novedades</string>
     <string name="details_versions">Versiones disponibles</string>
     <string name="details_version_code">Código de versión %1$d · %2$s</string>
@@ -283,6 +287,8 @@
     <string name="sources_github_desc">Apps de código abierto publicadas como APK</string>
     <string name="sources_gitlab">Versiones de GitLab</string>
     <string name="sources_gitlab_desc">Apps publicadas en GitLab</string>
+    <string name="sources_codeberg">Versiones de Codeberg</string>
+    <string name="sources_codeberg_desc">Apps publicadas en Codeberg</string>
     <string name="sources_fdroid_repos">Repositorios de F-Droid</string>
     <string name="sources_fdroid_repos_desc">Repositorios open source nativos con compilaciones verificadas</string>
     <string name="sources_session_provider">URL del proveedor de sesión</string>
@@ -498,6 +504,7 @@
     <string name="err_paid">Esta app es de pago en Google Play y ninguna fuente gratuita la tiene.</string>
     <string name="err_version_mismatch">El archivo descargado no tiene la versión esperada.</string>
     <string name="err_scan_running">Ya hay una búsqueda de actualizaciones en curso.</string>
+    <string name="err_release_not_newer">Ya está instalada esta versión de la app o una más reciente.</string>
     <string name="err_repos_disabled">Todos los repositorios están desactivados. Activa al menos uno en Ajustes.</string>
     <string name="err_empty_file">El servidor envió un archivo vacío.</string>
     <string name="err_not_package">El archivo descargado no es un paquete de app.</string>

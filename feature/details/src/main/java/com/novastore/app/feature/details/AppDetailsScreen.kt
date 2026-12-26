@@ -545,6 +545,36 @@ private fun DetailsContent(
 
         Spacer(Modifier.height(20.dp))
 
+        // --- Release page updates (GitHub / GitLab / Codeberg) ---
+        val link = state.releaseLink
+        if (link != null && state.isInstalled) {
+            SectionCard(
+                title = stringResource(UiR.string.details_release_updates),
+                trailing = {
+                    androidx.compose.material3.TextButton(onClick = { viewModel.stopReleaseUpdates() }) {
+                        Text(stringResource(UiR.string.details_release_stop))
+                    }
+                },
+            ) {
+                val sourceName = when (link.source) {
+                    com.novastore.app.core.model.SOURCE_GITLAB -> "GitLab"
+                    com.novastore.app.core.model.SOURCE_CODEBERG -> "Codeberg"
+                    else -> "GitHub"
+                }
+                Text(
+                    text = "$sourceName · ${link.project}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(
+                        if (link.explicit) UiR.string.details_release_explicit else UiR.string.details_release_auto,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
         // --- About ---
         if (details.description.isNullOrBlank() && state.enriching) {
             AboutSkeleton()

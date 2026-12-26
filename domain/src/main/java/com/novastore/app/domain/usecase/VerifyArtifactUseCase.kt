@@ -42,6 +42,7 @@ class VerifyArtifactUseCase @Inject constructor(
     private val packageVerifier: PackageVerifier,
     private val signatureVerifier: SignatureVerifier,
     private val installedAppsRepository: com.novastore.app.domain.repository.InstalledAppsRepository,
+    private val releaseTracking: com.novastore.app.domain.repository.ReleaseTrackingRepository,
 ) {
     suspend operator fun invoke(candidate: UpdateCandidate, file: File): AppResult<VerifiedPackage> {
         val version = candidate.available
@@ -51,18 +52,53 @@ class VerifyArtifactUseCase @Inject constructor(
             return verifyXapkContainer(candidate, file)
         }
 
-        // GitHub / GitLab release apps are listed under a catalog key
-        // ("github.owner.repo") and an asset id: their real package and
+        // Release-page apps (GitHub / GitLab / Codeberg) are listed under a
+        // catalog key ("github.owner.repo") and an asset id, and their updates
+        // under the installed package with an asset id: the real package and
         // version are only known from the APK itself. Identity is taken from
         // the file; checksum and the signature of an installed copy of that
         // real package are still enforced.
-        val releaseApp = version.packageName.startsWith("github.") || version.packageName.startsWith("gitlab.")
+        val catalogKey = com.novastore.app.core.model.isReleaseCatalogKey(version.packageName)
+        val releaseApp = catalogKey || version.source in com.novastore.app.core.model.RELEASE_SOURCES
         val identity = if (releaseApp) {
             val parsed = packageVerifier.parse(file)
             val realPackage = parsed?.packageName
             if (parsed == null || realPackage.isNullOrBlank()) {
                 updatesRepository.transition(version.packageName, UpdateState.FAILED)
                 return AppResult.failure(NovaError.InvalidPackage)
+            }
+            if (catalogKey) {
+                // A release page can hold an OLDER build of an app already on
+                // the phone (even of Nova Store itself): never install it over
+                // the newer one — just remember where the app comes from.
+                val present = installedAppsRepository.refresh(realPackage)
+                if (present != null && parsed.versionCode <= present.versionCode) {
+                    runCatching { releaseTracking.track(realPackage, version.packageName) }
+                    updatesRepository.transition(version.packageName, UpdateState.FAILED)
+                    return AppResult.failure(
+                        NovaError.Metadata(
+                            userMessage = "The same or a newer version of this app is already installed.",
+                            packageName = realPackage,
+                        ),
+                    )
+                }
+            }
+            if (!catalogKey) {
+                // An update: the release must be the very app installed, and newer.
+                val installedApp = candidate.installed
+                if (realPackage != installedApp.packageName) {
+                    updatesRepository.transition(version.packageName, UpdateState.FAILED)
+                    return AppResult.failure(NovaError.InvalidPackage)
+                }
+                if (installedApp.versionCode > 0 && parsed.versionCode <= installedApp.versionCode) {
+                    updatesRepository.transition(version.packageName, UpdateState.FAILED)
+                    return AppResult.failure(
+                        NovaError.Metadata(
+                            userMessage = "The release is not newer than the installed version.",
+                            packageName = realPackage,
+                        ),
+                    )
+                }
             }
             Triple(realPackage, parsed.versionCode, installedAppsRepository.refresh(realPackage)?.signingCertDigest)
         } else {
@@ -79,6 +115,8 @@ class VerifyArtifactUseCase @Inject constructor(
         return when (result) {
             is VerificationResult.Valid -> {
                 updatesRepository.transition(version.packageName, UpdateState.VERIFIED)
+                // Installed from a release page: its next releases arrive as updates.
+                if (catalogKey) runCatching { releaseTracking.track(result.packageName, version.packageName) }
                 AppResult.success(
                     VerifiedPackage(
                         plan = PackageInstallationPlan(
@@ -94,6 +132,11 @@ class VerifyArtifactUseCase @Inject constructor(
             }
             is VerificationResult.Invalid -> {
                 updatesRepository.transition(version.packageName, UpdateState.FAILED)
+                // Release builds signed with another key can never update this
+                // app: stop offering them.
+                if (releaseApp && !catalogKey && result.error is NovaError.SignatureMismatch) {
+                    runCatching { releaseTracking.markForeign(identity.first) }
+                }
                 AppResult.failure(result.error)
             }
         }

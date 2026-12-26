@@ -140,6 +140,12 @@ class UpdatesRepositoryImpl @Inject constructor(
         // DISCOVERY rows (a Play page date signal whose available version IS
         // the installed one) rendered as "11.0.3 -> 11.0.3". Never shown.
         if (rowConfidence == UpdateConfidence.DISCOVERY) return null
+        // Release-page builds (GitHub / GitLab / Codeberg) carry asset ids,
+        // not versionCodes: only the version NAME tells whether it is newer.
+        if (source in com.novastore.app.core.model.RELEASE_SOURCES) {
+            val newer = com.novastore.app.core.model.ReleaseVersions.isNewer(installed.versionName, version.versionName)
+            return if (newer == true) toCandidate(installed, version) else null
+        }
         run {
             if (version.versionCode <= installed.versionCode) return null
 

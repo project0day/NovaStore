@@ -304,6 +304,13 @@ fun SettingsScreen(
                     checked = state.gitlabCatalogEnabled,
                     onChecked = viewModel::setGitlabCatalogEnabled,
                 )
+                SwitchRow(
+                    icon = Icons.Filled.Code,
+                    label = stringResource(UiR.string.sources_codeberg),
+                    description = stringResource(UiR.string.sources_codeberg_desc),
+                    checked = state.codebergCatalogEnabled,
+                    onChecked = viewModel::setCodebergCatalogEnabled,
+                )
                 RowDivider()
                 // F-Droid repositories: opens the repositories manager.
                 SourceNavRow(

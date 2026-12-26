@@ -93,6 +93,10 @@
     <string name="install_banner_allow">Autoriser</string>
     <string name="details_screenshots">Photos</string>
     <string name="details_about">À propos de cette application</string>
+    <string name="details_release_updates">Mises à jour depuis la page des versions</string>
+    <string name="details_release_stop">Désactiver</string>
+    <string name="details_release_explicit">Nova a installé l\'application depuis ici et surveille ses nouvelles versions.</string>
+    <string name="details_release_auto">Trouvé automatiquement : le dépôt de l\'application indique ce projet. Nova surveille ses nouvelles versions.</string>
     <string name="details_whats_new">Nouveautés</string>
     <string name="details_versions">Versions disponibles</string>
     <string name="details_version_code">Code version %1$d · %2$s</string>
@@ -283,6 +287,8 @@
     <string name="sources_github_desc">Applications open source publiées en APK</string>
     <string name="sources_gitlab">Versions GitLab</string>
     <string name="sources_gitlab_desc">Applications publiées sur GitLab</string>
+    <string name="sources_codeberg">Versions Codeberg</string>
+    <string name="sources_codeberg_desc">Applications publiées sur Codeberg</string>
     <string name="sources_fdroid_repos">Dépôts F-Droid</string>
     <string name="sources_fdroid_repos_desc">Dépôts open source natifs aux builds vérifiés</string>
     <string name="sources_session_provider">URL du fournisseur de session</string>
@@ -498,6 +504,7 @@
     <string name="err_paid">Cette application est payante sur Google Play et aucune source gratuite ne l\'a.</string>
     <string name="err_version_mismatch">Le fichier téléchargé n\'a pas la version attendue.</string>
     <string name="err_scan_running">Une recherche de mises à jour est déjà en cours.</string>
+    <string name="err_release_not_newer">Cette version de l\'application ou une plus récente est déjà installée.</string>
     <string name="err_repos_disabled">Tous les dépôts sont désactivés. Activez-en au moins un dans les paramètres.</string>
     <string name="err_empty_file">Le serveur a envoyé un fichier vide.</string>
     <string name="err_not_package">Le fichier téléchargé n\'est pas un paquet d\'application.</string>

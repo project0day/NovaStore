@@ -85,6 +85,15 @@ class SettingsDataStore @Inject constructor(
         /** User-picked update source per app ("pkg=sourceId"). */
         val PREFERRED_SOURCES = stringSetPreferencesKey("preferred_update_sources")
 
+        /** Installed app → release page it updates from ("pkg=catalogKey"). */
+        val RELEASE_LINKS = stringSetPreferencesKey("release_links")
+
+        /** Packages never linked automatically again (unlinked by the user, or foreign signer). */
+        val RELEASE_LINKS_BLOCKED = stringSetPreferencesKey("release_links_blocked")
+
+        /** Codeberg releases catalog in search. */
+        val CODEBERG_CATALOG_ENABLED = booleanPreferencesKey("codeberg_catalog_enabled")
+
         /** Update versions already announced in a notification ("pkg@versionCode"). */
         val NOTIFIED_UPDATES = stringSetPreferencesKey("notified_updates")
 
@@ -355,6 +364,58 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun gitlabCatalogEnabledSnapshot(): Boolean = withContext(dispatcherProvider.io) {
         gitlabCatalogEnabled.first()
+    }
+
+    /** Codeberg releases catalog — searchable apps installable from Codeberg releases. */
+    val codebergCatalogEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CODEBERG_CATALOG_ENABLED] ?: true
+    }
+
+    suspend fun setCodebergCatalogEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.CODEBERG_CATALOG_ENABLED] = enabled }
+    }
+
+    suspend fun codebergCatalogEnabledSnapshot(): Boolean = withContext(dispatcherProvider.io) {
+        codebergCatalogEnabled.first()
+    }
+
+    /** pkg → release catalog key (`github.owner.repo`…) the app updates from. */
+    suspend fun releaseLinksSnapshot(): Map<String, String> = withContext(dispatcherProvider.io) {
+        (context.settingsDataStore.data.first()[Keys.RELEASE_LINKS] ?: emptySet()).mapNotNull { entry ->
+            val pkg = entry.substringBefore('=', "")
+            val key = entry.substringAfter('=', "")
+            if (pkg.isBlank() || key.isBlank()) null else pkg to key
+        }.toMap()
+    }
+
+    val releaseLinks: Flow<Map<String, String>> = context.settingsDataStore.data.map { prefs ->
+        (prefs[Keys.RELEASE_LINKS] ?: emptySet()).mapNotNull { entry ->
+            val pkg = entry.substringBefore('=', "")
+            val key = entry.substringAfter('=', "")
+            if (pkg.isBlank() || key.isBlank()) null else pkg to key
+        }.toMap()
+    }
+
+    suspend fun setReleaseLink(packageName: String, catalogKey: String?) {
+        context.settingsDataStore.edit { prefs ->
+            val rest = (prefs[Keys.RELEASE_LINKS] ?: emptySet()).filterNot { it.startsWith("$packageName=") }.toSet()
+            prefs[Keys.RELEASE_LINKS] = if (catalogKey == null) rest else rest + "$packageName=$catalogKey"
+            if (catalogKey != null) {
+                prefs[Keys.RELEASE_LINKS_BLOCKED] = (prefs[Keys.RELEASE_LINKS_BLOCKED] ?: emptySet()) - packageName
+            }
+        }
+    }
+
+    suspend fun releaseLinksBlockedSnapshot(): Set<String> = withContext(dispatcherProvider.io) {
+        context.settingsDataStore.data.first()[Keys.RELEASE_LINKS_BLOCKED] ?: emptySet()
+    }
+
+    suspend fun blockReleaseLink(packageName: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.RELEASE_LINKS_BLOCKED] = (prefs[Keys.RELEASE_LINKS_BLOCKED] ?: emptySet()) + packageName
+            prefs[Keys.RELEASE_LINKS] = (prefs[Keys.RELEASE_LINKS] ?: emptySet())
+                .filterNot { it.startsWith("$packageName=") }.toSet()
+        }
     }
 
     /** Search results presentation: list or grid (default follows Home). */

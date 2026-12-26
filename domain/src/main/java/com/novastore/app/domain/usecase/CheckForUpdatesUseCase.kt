@@ -42,6 +42,7 @@ class CheckForUpdatesUseCase @Inject constructor(
     private val playStoreRepository: PlayStoreRepository,
     private val settingsRepository: SettingsRepository,
     private val scanProgress: ScanProgressTracker,
+    private val releaseTracking: com.novastore.app.domain.repository.ReleaseTrackingRepository,
 ) {
     suspend operator fun invoke(forceRefresh: Boolean = false): AppResult<UpdateScanReport> =
         scanProgress.track(ScanProgress(ScanProgress.Stage.REPOSITORIES)) {
@@ -60,7 +61,14 @@ class CheckForUpdatesUseCase @Inject constructor(
             }
 
             val unconfirmed = HashSet<String>()
-            val merged = addPlayCandidates(base, unconfirmed)
+            val playKnown = HashSet<String>()
+            val merged = when (val withPlay = addPlayCandidates(base, unconfirmed, playKnown)) {
+                is AppResult.Failure -> withPlay
+                is AppResult.Success -> AppResult.success(
+                    runCatching { addReleaseCandidates(withPlay.value, playKnown, unconfirmed) }
+                        .getOrDefault(withPlay.value),
+                )
+            }
             merged.onSuccess { final ->
                 // One atomic cleanup at the very end: rows that no source
                 // re-confirmed disappear; rows whose source could not be asked
@@ -82,6 +90,7 @@ class CheckForUpdatesUseCase @Inject constructor(
     private suspend fun addPlayCandidates(
         report: UpdateScanReport,
         unconfirmed: MutableSet<String>,
+        playKnown: MutableSet<String>,
     ): AppResult<UpdateScanReport> {
         // Legacy DISCOVERY rows ("Play page changed", available == installed)
         // are what showed "11.0.3 → 11.0.3". They are never offered anymore.
@@ -178,8 +187,70 @@ class CheckForUpdatesUseCase @Inject constructor(
             }
         }
 
+        playKnown += answered
         candidates.forEach { updatesRepository.saveCandidate(it, UpdateState.DISCOVERED) }
         return mergeIntoReport(report, candidates, errors)
+    }
+
+    /**
+     * Release-page pass (GitHub / GitLab / Codeberg). Apps Nova installed from
+     * a release page, apps the user linked, and apps a repository index names
+     * a source repository for (only those no repository build and no Google
+     * Play listing covers) get their newest release offered when its version
+     * NAME is newer — release pages have no versionCodes. The APK's real
+     * package, version and signing key are verified before installation.
+     */
+    private suspend fun addReleaseCandidates(
+        report: UpdateScanReport,
+        playKnown: Set<String>,
+        unconfirmed: MutableSet<String>,
+    ): UpdateScanReport {
+        val installed = installedAppsRepository.observe().first().filterNot { it.isSystemApp }
+        if (installed.isEmpty()) return report
+        val catalogVersions = catalogRepository.getVersionsFor(installed.map { it.packageName })
+        val repositoryManaged = installed.filter { app ->
+            val signer = app.signingCertDigest ?: return@filter false
+            catalogVersions[app.packageName].orEmpty().any { it.signer.equals(signer, ignoreCase = true) }
+        }.map { it.packageName }.toSet()
+        val existing = report.candidates.associateBy { it.installed.packageName }
+        val discoverable = installed.map { it.packageName }
+            .filter { it !in repositoryManaged && it !in playKnown && it !in existing }
+            .toSet()
+        val links = releaseTracking.resolveLinks(installed, discoverable)
+        if (links.isEmpty()) return report
+
+        scanProgress.update(ScanProgress(ScanProgress.Stage.MIRRORS))
+        val byPackage = installed.associateBy { it.packageName }
+        val found = mutableListOf<UpdateCandidate>()
+        for (link in links) {
+            val app = byPackage[link.packageName] ?: continue
+            val versions = releaseTracking.updateVersions(link)
+            if (versions.isEmpty()) {
+                unconfirmed += app.packageName // could not ask: keep what we had
+                continue
+            }
+            val best = versions.firstOrNull {
+                com.novastore.app.core.model.ReleaseVersions.isNewer(app.versionName, it.versionName) == true
+            } ?: continue
+            // Another source already offers this release or a newer one: it stays.
+            val other = existing[app.packageName]
+            if (other != null &&
+                com.novastore.app.core.model.ReleaseVersions.isNewer(other.available.versionName, best.versionName) != true
+            ) {
+                continue
+            }
+            found += UpdateCandidate(
+                installed = app,
+                available = best.copy(packageName = app.packageName),
+                source = link.source,
+                confidence = UpdateConfidence.EXACT,
+            )
+        }
+        if (found.isEmpty()) return report
+        found.forEach { updatesRepository.saveCandidate(it, UpdateState.DISCOVERED) }
+        val replaced = found.map { it.installed.packageName }.toSet()
+        val kept = report.candidates.filter { it.installed.packageName !in replaced }
+        return report.copy(candidates = kept + found, candidatesFound = kept.size + found.size)
     }
 
     private fun isRealUpdate(app: InstalledApp, best: AppVersion): Boolean =

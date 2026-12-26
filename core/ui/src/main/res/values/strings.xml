@@ -93,6 +93,10 @@
     <string name="install_banner_allow">Allow</string>
     <string name="details_screenshots">Photos</string>
     <string name="details_about">About this app</string>
+    <string name="details_release_updates">Updates from the release page</string>
+    <string name="details_release_stop">Stop</string>
+    <string name="details_release_explicit">Nova installed this app from here and checks its new releases.</string>
+    <string name="details_release_auto">Found automatically: the app\'s repository names this project. Nova checks its new releases.</string>
     <string name="details_whats_new">What\'s new</string>
     <string name="details_versions">Available versions</string>
     <string name="details_version_code">Version code %1$d · %2$s</string>
@@ -283,6 +287,8 @@
     <string name="sources_github_desc">Open-source apps published as APK releases</string>
     <string name="sources_gitlab">GitLab releases</string>
     <string name="sources_gitlab_desc">Apps published on GitLab release pages</string>
+    <string name="sources_codeberg">Codeberg releases</string>
+    <string name="sources_codeberg_desc">Apps published on Codeberg release pages</string>
     <string name="sources_fdroid_repos">F-Droid repositories</string>
     <string name="sources_fdroid_repos_desc">Native open-source repositories with verified builds</string>
     <string name="sources_session_provider">Session provider URL</string>
@@ -499,6 +505,7 @@
     <string name="err_paid">This app is paid on Google Play and no free source has it.</string>
     <string name="err_version_mismatch">The downloaded file has a different version than expected.</string>
     <string name="err_scan_running">An update check is already running.</string>
+    <string name="err_release_not_newer">The same or a newer version of this app is already installed.</string>
     <string name="err_repos_disabled">All repositories are off. Turn on at least one in Settings.</string>
     <string name="err_empty_file">The server sent an empty file.</string>
     <string name="err_not_package">The downloaded file is not an app package.</string>

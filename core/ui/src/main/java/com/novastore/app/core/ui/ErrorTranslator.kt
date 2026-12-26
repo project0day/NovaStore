@@ -49,6 +49,8 @@ object ErrorTranslator {
         "The downloaded artifact declares a different version than expected." to R.string.err_version_mismatch,
         "The downloaded bundle declares a different version than expected." to R.string.err_version_mismatch,
         "An update scan is already running." to R.string.err_scan_running,
+        "The same or a newer version of this app is already installed." to R.string.err_release_not_newer,
+        "The release is not newer than the installed version." to R.string.err_release_not_newer,
         "All repositories are disabled. Enable at least one in Settings." to R.string.err_repos_disabled,
         "Downloaded file is empty" to R.string.err_empty_file,
         "Downloaded file is not a valid package (no ZIP header)" to R.string.err_not_package,

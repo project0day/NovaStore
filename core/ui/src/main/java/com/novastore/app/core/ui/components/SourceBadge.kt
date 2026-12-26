@@ -49,6 +49,11 @@ fun SourceBadge(
             MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
             MaterialTheme.colorScheme.tertiary,
         )
+        com.novastore.app.core.model.SOURCE_CODEBERG -> Triple(
+            "Codeberg",
+            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
+            MaterialTheme.colorScheme.tertiary,
+        )
         SOURCE_APKPURE -> Triple(
             "Mirror",
             MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),

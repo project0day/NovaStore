@@ -44,3 +44,19 @@ const val SOURCE_GITHUB = "github"
  * installed straight from GitLab Releases.
  */
 const val SOURCE_GITLAB = "gitlab"
+
+/**
+ * Nova Codeberg catalog — release-tracked repositories on codeberg.org
+ * (Forgejo), installed straight from their release assets.
+ */
+const val SOURCE_CODEBERG = "codeberg"
+
+/** Sources whose builds come from a project's release page, not a repository index. */
+val RELEASE_SOURCES: Set<String> = setOf(SOURCE_GITHUB, SOURCE_GITLAB, SOURCE_CODEBERG)
+
+/**
+ * Catalog keys of release-page apps: `github.owner.repo`, `gitlab.<id>.<path>`,
+ * `codeberg.owner.repo`. Their real package is only known from the APK.
+ */
+fun isReleaseCatalogKey(packageName: String): Boolean =
+    packageName.startsWith("github.") || packageName.startsWith("gitlab.") || packageName.startsWith("codeberg.")
