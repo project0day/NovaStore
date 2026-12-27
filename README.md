@@ -13,7 +13,7 @@ Install and update all your apps from one place, with or without a Google accoun
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white)
 
-[**⬇ Download the latest APK**](https://github.com/Vincentdiligent/NovaStore/releases/latest) &nbsp;·&nbsp; [**❤ Sponsor**](https://github.com/sponsors/Vincentdiligent)
+[**⬇ Download the latest APK**](https://github.com/Vincentdiligent/NovaStore/releases/latest) &nbsp;·&nbsp; [**❤ Sponsor**](https://github.com/sponsors/Vincentdiligent) &nbsp;·&nbsp; [**☕ Ko-fi**](https://ko-fi.com/project0day)
 
 </div>
 
@@ -132,7 +132,16 @@ Further documentation:
 Nova Store is free, has no ads and no tracking, and is built in spare time.
 If it saves you time, you can support its development:
 
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Buy_me_a_coffee-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/project0day)
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Vincentdiligent)
+
+Or send crypto:
+
+| Coin | Address |
+|---|---|
+| Ethereum (ETH) | `0xfFf9ADb3C3043B1ACdbA7A03390d3d290466698f` |
+| Bitcoin (BTC) | `bc1qlp2l088jrcj9k970ngrdst2y6ep7st3pqydnt7` |
+| Gram (TON) | `UQAvfvh141q7M2ZmPE6YCmTFQW6pdoUXVTGrM2YBpt4iqOBF`<br>Comment, required: `126120282` |
 
 Stars ⭐, bug reports and translations help too.
 
