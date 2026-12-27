@@ -543,4 +543,20 @@
     </plurals>
     <string name="updates_whats_new">Nouveautés</string>
     <string name="updates_no_changelog">Le développeur n’a pas publié de notes de version.</string>
+    <string name="support_title">Soutenir Nova Store</string>
+    <string name="support_card_subtitle">Ko-fi ou crypto — chaque don compte</string>
+    <string name="support_hero_title">Nova Store est gratuit, sans publicité ni traqueurs</string>
+    <string name="support_hero_text">Il est développé par une seule personne sur son temps libre. Si Nova Store vous est utile, vous pouvez soutenir son développement.</string>
+    <string name="support_kofi">Faire un don sur Ko-fi</string>
+    <string name="support_kofi_hint">Carte, PayPal, Apple Pay ou Google Pay — sans compte</string>
+    <string name="support_crypto">Cryptomonnaie</string>
+    <string name="support_copy">Copier</string>
+    <string name="support_copied">Copié</string>
+    <string name="support_qr">Code QR</string>
+    <string name="support_open_wallet">Ouvrir dans le portefeuille</string>
+    <string name="support_no_wallet">Aucune application de portefeuille trouvée. Copiez l\'adresse.</string>
+    <string name="support_comment">Commentaire : %1$s</string>
+    <string name="support_comment_hint">Ajoutez ce commentaire au transfert si votre portefeuille ou votre plateforme le demande.</string>
+    <string name="support_network_warning">Envoyez uniquement via le réseau %1$s, sinon les fonds peuvent être perdus.</string>
+    <string name="support_thanks">Merci pour votre soutien ! ❤</string>
 </resources>

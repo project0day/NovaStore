@@ -1592,6 +1592,7 @@ private fun AboutSection() {
             )
         }
     }
+    SupportProjectCard()
     AboutRow(
         icon = Icons.Filled.Info,
         title = stringResource(UiR.string.settings_about_version_label),
