@@ -574,4 +574,6 @@
     <string name="apkmirror_window_title">APKMirror — dans Nova Store</string>
     <string name="apkmirror_window_hint">Le téléchargement démarre tout seul. Si le site demande de confirmer que vous êtes humain, faites-le ici.</string>
     <string name="err_apkmirror_open_page">Cette version vient d’APKMirror. Ouvrez la page de l’app dans Nova Store et touchez Mettre à jour : elle se télécharge dans la fenêtre APKMirror.</string>
+    <string name="apkmirror_window_preparing">Préparation du téléchargement depuis APKMirror…</string>
+    <string name="apkmirror_window_show_page">Afficher la page</string>
 </resources>

@@ -575,4 +575,6 @@
     <string name="apkmirror_window_title">APKMirror — внутри Nova Store</string>
     <string name="apkmirror_window_hint">Скачивание начнётся само. Если сайт попросит подтвердить, что вы человек, сделайте это здесь.</string>
     <string name="err_apkmirror_open_page">Эту сборку даёт APKMirror. Откройте страницу приложения в Nova Store и нажмите «Обновить» — файл скачается в окне APKMirror.</string>
+    <string name="apkmirror_window_preparing">Готовим скачивание с APKMirror…</string>
+    <string name="apkmirror_window_show_page">Показать страницу</string>
 </resources>

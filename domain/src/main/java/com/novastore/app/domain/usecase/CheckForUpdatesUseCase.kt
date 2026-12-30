@@ -173,9 +173,10 @@ class CheckForUpdatesUseCase @Inject constructor(
                 val best = mirror[app.packageName]
                     ?.filter { isRealUpdate(app, it) }
                     ?.let { real ->
-                        real.filterNot { SyntheticVersionCodes.isSynthetic(it.versionCode) }
-                            .maxByOrNull { it.versionCode }
-                            ?: real.maxByOrNull { it.versionCode }
+                        com.novastore.app.core.model.preferDirectDownload(
+                            real.filterNot { SyntheticVersionCodes.isSynthetic(it.versionCode) },
+                            app.versionCode.toLong(),
+                        ) ?: real.maxByOrNull { it.versionCode }
                     }
                     ?: continue
                 candidates += UpdateCandidate(

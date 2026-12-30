@@ -574,4 +574,6 @@
     <string name="apkmirror_window_title">APKMirror — inside Nova Store</string>
     <string name="apkmirror_window_hint">The download starts by itself. If the site asks you to confirm you are human, do it here.</string>
     <string name="err_apkmirror_open_page">APKMirror serves this build. Open the app page in Nova Store and tap Update: it downloads in the APKMirror window.</string>
+    <string name="apkmirror_window_preparing">Preparing the download from APKMirror…</string>
+    <string name="apkmirror_window_show_page">Show the page</string>
 </resources>

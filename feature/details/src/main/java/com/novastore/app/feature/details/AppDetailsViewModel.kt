@@ -422,7 +422,9 @@ class AppDetailsViewModel @Inject constructor(
         } else {
             listOf(verified, play, rest)
         }
-        return groups.firstOrNull { it.isNotEmpty() }?.maxByOrNull { it.versionCode }
+        return groups.firstOrNull { it.isNotEmpty() }?.let {
+            com.novastore.app.core.model.preferDirectDownload(it, installed?.versionCode?.toLong()?.takeIf { code -> code > 0 })
+        }
     }
 
     /** Mirror codes are not Android versionCodes: their NAME must be newer. */

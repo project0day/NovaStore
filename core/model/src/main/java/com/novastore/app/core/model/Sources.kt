@@ -77,3 +77,17 @@ fun isReleaseCatalogKey(packageName: String): Boolean =
 val MIRROR_SOURCES: Set<String> = setOf(SOURCE_APKPURE, SOURCE_APKCOMBO, SOURCE_UPTODOWN, SOURCE_APKMIRROR)
 
 fun isMirrorSource(source: String?): Boolean = source != null && source in MIRROR_SOURCES
+
+/**
+ * The build to offer: the newest one, except that a one-tap download
+ * (APKPure, Uptodown, …) beats a newer APKMirror build whenever it is an
+ * update too. APKMirror's in-app window is for apps nobody else carries.
+ */
+fun preferDirectDownload(versions: List<AppVersion>, installedCode: Long?): AppVersion? {
+    val newest = versions.maxByOrNull { it.versionCode } ?: return null
+    if (newest.source != SOURCE_APKMIRROR) return newest
+    return versions
+        .filter { it.source != SOURCE_APKMIRROR && (installedCode == null || it.versionCode > installedCode) }
+        .maxByOrNull { it.versionCode }
+        ?: newest
+}
