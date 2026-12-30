@@ -109,6 +109,10 @@ fun UpdatesScreen(
                     replaceTarget = null
                     viewModel.ignoreVersion(target.installed.packageName, target.available.versionCode)
                 }) { Text(stringResource(UiR.string.updates_modified_hide)) }
+                TextButton(onClick = {
+                    replaceTarget = null
+                    viewModel.retryForeign(target)
+                }) { Text(stringResource(UiR.string.updates_modified_retry)) }
             },
         )
     }
@@ -771,5 +775,8 @@ private fun sourceLabel(source: String, names: Map<String, String>): String = wh
     "apkcombo" -> "APKCombo"
     "github" -> "GitHub"
     "gitlab" -> "GitLab"
+    "codeberg" -> "Codeberg"
+    "uptodown" -> "Uptodown"
+    "apkmirror" -> "APKMirror"
     else -> names[source] ?: source.replaceFirstChar { it.uppercase() }
 }

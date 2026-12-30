@@ -57,6 +57,13 @@ interface AccountRepository {
     suspend fun signInWithWebToken(email: String, oauthToken: String): AccountState
 
     /**
+     * Signs in with a Google account of this device (Google Play services or
+     * microG): [playToken] is the Play token the account system issued after
+     * the user picked the account and allowed access.
+     */
+    suspend fun signInWithDevicePlayToken(email: String, playToken: String): AccountState
+
+    /**
      * Signs in anonymously: tries the user-configured dispenser URL, then
      * the built-in community dispensers (unless disabled). With nothing
      * available this switches to F-Droid only mode ([AccountState.Anonymous])

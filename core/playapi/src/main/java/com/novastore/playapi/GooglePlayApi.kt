@@ -146,7 +146,13 @@ class GooglePlayApi(private val authData: AuthData) {
         return if (hashMap.containsKey("Token")) {
             hashMap["Token"]
         } else {
-            throw AuthException("Authentication failed")
+            // Google's own reason (BadAuthentication, NeedsBrowser, …), never tokens.
+            val reason = listOfNotNull(
+                "HTTP ${playResponse.code}",
+                hashMap["Error"]?.let { "Error=$it" },
+                hashMap["Info"]?.let { "Info=$it" },
+            ).joinToString(", ")
+            throw AuthException("Authentication failed: $reason")
         }
     }
 

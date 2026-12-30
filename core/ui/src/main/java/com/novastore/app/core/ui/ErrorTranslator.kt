@@ -82,6 +82,8 @@ object ErrorTranslator {
         Regex("^Downloaded size mismatch.*") to R.string.err_connection_closed,
         Regex("^Could not reach Google.*") to R.string.err_google_unreachable,
         Regex("^Could not reach (\\S+) \\(.*") to R.string.err_unreachable,
+        Regex(".*MissingDroidguard.*", RegexOption.DOT_MATCHES_ALL) to R.string.err_google_droidguard,
+        Regex("^APKMirror build:.*", RegexOption.DOT_MATCHES_ALL) to R.string.err_apkmirror_open_page,
         Regex("^Google (rejected|did not accept|declined).*") to R.string.err_google_login,
         Regex("^Google Play (download could not be prepared|delivery failed).*") to R.string.err_play_delivery,
         Regex("^Google Play could not be reached anonymously.*", RegexOption.DOT_MATCHES_ALL) to R.string.err_play_unreachable,

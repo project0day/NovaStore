@@ -60,6 +60,8 @@ class CatalogRepositoryImpl @Inject constructor(
     private val playWebClient: PlayWebClient,
     private val apkPureClient: ApkPureClient,
     private val apkComboClient: ApkComboClient,
+    private val uptodownClient: com.novastore.app.data.websource.UptodownClient,
+    private val apkMirrorClient: com.novastore.app.data.websource.ApkMirrorClient,
     private val gitHubClient: GitHubClient,
     private val gitLabClient: GitLabClient,
     private val codebergClient: com.novastore.app.data.websource.CodebergClient,
@@ -378,7 +380,11 @@ class CatalogRepositoryImpl @Inject constructor(
                 }
                 val merged = mergeDetails(fdroid, play.await())
                 if (merged != null && merged.versions.isEmpty()) send(merged) // page now, versions next
-                mergeMirrorVersions(merged, packageName)
+                // The Install button appears with the FIRST mirror that
+                // answers; slower mirrors and the backup gallery follow.
+                val withVersions = mergeMirrorVersions(merged, packageName) { partial -> send(partial) }
+                if (withVersions != null && withVersions.screenshots.isEmpty()) send(withVersions)
+                withBackupScreenshots(withVersions, packageName)
             }
         }
         if (result != null) {
@@ -486,15 +492,54 @@ class CatalogRepositoryImpl @Inject constructor(
      * (APKPure → APKCombo) fills the "available version" list so every app
      * can be installed/updated without an account.
      */
+    /**
+     * Google Play's pages gave no screenshots (blocked, region, outage):
+     * APKPure's gallery first, Uptodown's next — a page is never left bare.
+     */
+    /** One row per build: direct downloads before APKMirror's window, a plain APK before a bundle. */
+    private fun pickMirrorBuilds(all: List<com.novastore.app.core.model.AppVersion>) =
+        all.groupBy { it.versionCode }
+            .map { (_, same) ->
+                same.minWith(
+                    compareBy<com.novastore.app.core.model.AppVersion>(
+                        { if (it.source == com.novastore.app.core.model.SOURCE_APKMIRROR) 1 else 0 },
+                        { if (it.artifactType == com.novastore.app.core.model.ArtifactType.APK) 0 else 1 },
+                    ),
+                )
+            }
+            .sortedByDescending { it.versionCode }
+
+    private suspend fun withBackupScreenshots(details: RemoteAppDetails?, packageName: String): RemoteAppDetails? {
+        if (details == null || details.screenshots.isNotEmpty()) return details
+        val backup = runCatching { apkPureClient.screenshots(packageName) }.getOrDefault(emptyList())
+            .ifEmpty { runCatching { uptodownClient.screenshots(packageName) }.getOrDefault(emptyList()) }
+        return if (backup.isEmpty()) details else details.copy(screenshots = backup)
+    }
+
     private suspend fun mergeMirrorVersions(
         details: RemoteAppDetails?,
         packageName: String,
+        onPartial: suspend (RemoteAppDetails) -> Unit = {},
     ): RemoteAppDetails? {
         if (details == null) return null
         if (details.versions.isNotEmpty()) return details
         if (settingsDataStore.apkPureMirrorEnabledSnapshot()) {
-            val mirrorVersions = runCatching { apkPureClient.versions(packageName) }.getOrDefault(emptyList())
-            if (mirrorVersions.isNotEmpty()) return details.copy(versions = mirrorVersions)
+            // All mirrors at once, each answer shown as soon as it arrives;
+            // every build shows where it comes from.
+            val answers = kotlinx.coroutines.channels.Channel<List<com.novastore.app.core.model.AppVersion>>(3)
+            val found = mutableListOf<com.novastore.app.core.model.AppVersion>()
+            coroutineScope {
+                launch { answers.send(runCatching { apkPureClient.versions(packageName) }.getOrDefault(emptyList())) }
+                launch { answers.send(runCatching { uptodownClient.versions(packageName) }.getOrDefault(emptyList())) }
+                launch { answers.send(runCatching { apkMirrorClient.versions(packageName) }.getOrDefault(emptyList())) }
+                repeat(3) { round ->
+                    val answer = answers.receive()
+                    if (answer.isEmpty()) return@repeat
+                    found += answer
+                    if (round < 2) onPartial(details.copy(versions = pickMirrorBuilds(found)))
+                }
+            }
+            if (found.isNotEmpty()) return details.copy(versions = pickMirrorBuilds(found))
         }
         if (settingsDataStore.apkComboMirrorEnabledSnapshot()) {
             val comboVersions = runCatching { apkComboClient.versions(packageName) }.getOrDefault(emptyList())

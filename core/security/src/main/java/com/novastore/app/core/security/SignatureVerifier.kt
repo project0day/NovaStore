@@ -57,6 +57,42 @@ class SignatureVerifier @Inject constructor(
     }
 
     /**
+     * Whether a downloaded APK may replace the installed app signed with
+     * [installedDigest] — the same rule Android applies: its current key, or
+     * any key in its signing history (APK Signature Scheme v3 key rotation:
+     * a developer moving to a new key proves it with the old one). Null when
+     * either side is unknown.
+     */
+    suspend fun archiveAccepts(installedDigest: String?, apkFile: java.io.File): Boolean? =
+        withContext(dispatcherProvider.io) {
+            if (installedDigest == null) return@withContext null
+            val known = archiveCertLineage(apkFile)
+            if (known.isEmpty()) null else known.any { it.equals(installedDigest, ignoreCase = true) }
+        }
+
+    /** Current signer plus every earlier key the APK's rotation proof vouches for. */
+    private fun archiveCertLineage(apkFile: java.io.File): Set<String> = try {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, SIGNING_FLAGS)
+        val result = linkedSetOf<String>()
+        if (info != null) {
+            extractDigest(info)?.let(result::add)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val signing = info.signingInfo
+                if (signing != null && !signing.hasMultipleSigners()) {
+                    signing.signingCertificateHistory?.forEach { sig ->
+                        result += MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+                            .joinToString("") { "%02x".format(it) }
+                    }
+                }
+            }
+        }
+        result
+    } catch (_: Exception) {
+        emptySet()
+    }
+
+    /**
      * Compares two hex digests. Null-safe: when the expected certificate
      * cannot be established, callers decide the fallback (never a silent
      * privileged update).

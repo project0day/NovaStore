@@ -31,7 +31,10 @@ object WebLoginAuth {
         }
         val api = GooglePlayApi(authData)
         authData.gsfId = api.generateGsfId()
-        val aasToken = api.generateAASToken(email, oauthToken)
+        android.util.Log.i("NovaAuth", "web sign-in: exchanging token for ${email.take(2)}…@${email.substringAfter('@', "?")} (token ${oauthToken.length} chars)")
+        val aasToken = runCatching { api.generateAASToken(email, oauthToken) }
+            .onFailure { android.util.Log.w("NovaAuth", "web sign-in refused: ${it.message}") }
+            .getOrThrow()
             ?: throw Exception("Google did not return a Play token for this account")
         return AuthHelper.build(email, aasToken, properties)
     }

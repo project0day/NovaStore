@@ -26,6 +26,7 @@ import com.novastore.app.core.model.SOURCE_APKCOMBO
 import com.novastore.app.core.model.SOURCE_APKPURE
 import com.novastore.app.core.model.SOURCE_PLAY
 import com.novastore.app.data.playauth.PlayAuthSession
+import com.novastore.app.data.playauth.DeviceAccountAuth
 import com.novastore.app.data.playauth.PlayDeviceProperties
 import com.novastore.app.data.websource.ApkComboClient
 import com.novastore.app.data.websource.ApkPureClient
@@ -70,8 +71,11 @@ class PlayStoreRepositoryImpl @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val apkPureClient: ApkPureClient,
     private val apkComboClient: ApkComboClient,
+    private val uptodownClient: com.novastore.app.data.websource.UptodownClient,
+    private val apkMirrorClient: com.novastore.app.data.websource.ApkMirrorClient,
     private val dispatcherProvider: DispatcherProvider,
     private val deviceProperties: PlayDeviceProperties,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : PlayStoreRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcherProvider.io)
@@ -171,6 +175,33 @@ class PlayStoreRepositoryImpl @Inject constructor(
             settingsDataStore.clearPlayAuthSession()
             return@withContext null
         }
+        if (session.aasToken.isBlank() && session.authMethod == AuthMethod.DEVICE_ACCOUNT) {
+            // Device account (Play services / microG): the stored Play token
+            // first, a fresh one from the account system when it expired.
+            val stored = session.authToken?.let { token ->
+                runCatching {
+                    AuthData(session.email, String()).apply {
+                        authToken = token
+                        gsfId = session.gsfId.orEmpty()
+                        deviceConfigToken = session.deviceConfigToken.orEmpty()
+                        deviceCheckInConsistencyToken = session.deviceCheckInConsistencyToken.orEmpty()
+                        dfeCookie = session.dfeCookie.orEmpty()
+                        deviceInfoProvider = com.novastore.playapi.data.providers.DeviceInfoProvider(
+                            deviceProperties.resolve(session.deviceProfile),
+                            locale.toString(),
+                        )
+                    }
+                }.getOrNull()
+            }
+            val auth = stored?.takeIf { runCatching { AuthValidator.with(it).isValid() }.getOrDefault(false) }
+                ?: refreshDeviceSession(session.email, stored, session.deviceProfile)
+            if (auth == null) {
+                settingsDataStore.clearPlayAuthSession()
+                return@withContext null
+            }
+            setAuthData(auth, AuthMethod.DEVICE_ACCOUNT)
+            return@withContext auth
+        }
         val auth = runCatching {
             AuthHelper.build(session.email, session.aasToken, deviceProperties.resolve(session.deviceProfile))
         }.getOrNull()
@@ -185,6 +216,19 @@ class PlayStoreRepositoryImpl @Inject constructor(
         }
         setAuthData(auth, session.authMethod)
         auth
+    }
+
+    /**
+     * New Play token for a device-account session (no UI), saved so the next
+     * launch starts with it. Null when the account system refuses.
+     */
+    private suspend fun refreshDeviceSession(email: String, previous: AuthData?, profile: String): AuthData? {
+        val token = DeviceAccountAuth.refreshPlayToken(appContext, email, previous?.authToken) ?: return null
+        val auth = runCatching {
+            DeviceAccountAuth.loginWithPlayToken(email, token, deviceProperties.resolve(profile), previous)
+        }.getOrNull() ?: return null
+        settingsDataStore.setPlayAuthSession(PlayAuthSession.from(auth, AuthMethod.DEVICE_ACCOUNT, profile).toJson())
+        return auth
     }
 
     /** Activates (or clears) the in-memory session. */
@@ -561,10 +605,32 @@ class PlayStoreRepositoryImpl @Inject constructor(
                     emptyMap()
                 }
             }
+            val uptodownDeferred = async {
+                if (pureOn) {
+                    runCatching { uptodownClient.versionsFor(packageNames) }.getOrDefault(emptyMap())
+                } else {
+                    emptyMap()
+                }
+            }
+            val apkMirrorDeferred = async {
+                if (pureOn) {
+                    runCatching { apkMirrorClient.versionsFor(packageNames) }.getOrDefault(emptyMap())
+                } else {
+                    emptyMap()
+                }
+            }
             val primary = pureDeferred.await()
-            val missing = packageNames.filter { primary[it].isNullOrEmpty() }
+            val uptodown = uptodownDeferred.await()
+            val apkMirror = apkMirrorDeferred.await()
+            val missing = packageNames.filter {
+                primary[it].isNullOrEmpty() && uptodown[it].isNullOrEmpty() && apkMirror[it].isNullOrEmpty()
+            }
             val secondary = if (missing.isEmpty()) emptyMap() else comboDeferred.await()
-            primary + secondary
+            // Both mirrors side by side: the newest build wins, wherever it is.
+            val merged = (primary.keys + uptodown.keys + apkMirror.keys).associateWith { pkg ->
+                mergeMirrorLists(primary[pkg].orEmpty(), uptodown[pkg].orEmpty(), apkMirror[pkg].orEmpty())
+            }
+            merged + secondary.filterKeys { it !in merged }
         }
     }
 
@@ -575,6 +641,7 @@ class PlayStoreRepositoryImpl @Inject constructor(
         consumeMirrorOverride(packageName)?.let { return listOf(it) }
         if (!isMirrorEnabled()) return null
         val spec = runCatching { apkPureClient.resolveDownload(packageName, versionCode) }.getOrNull()
+            ?: runCatching { uptodownClient.resolveDownload(packageName, versionCode) }.getOrNull()
             ?: return null
         // XAPK bundles are downloaded as-is and unpacked into a multi-APK
         // install session by the verification pipeline (Nova Resolver v8).
@@ -587,6 +654,35 @@ class PlayStoreRepositoryImpl @Inject constructor(
             ),
         )
     }
+
+    /**
+     * APKPure and Uptodown builds together, newest first. The same build on
+     * both stays once: the plain APK wins over a bundle, APKPure on a tie.
+     */
+    private fun mergeMirrorLists(
+        pure: List<AppVersion>,
+        uptodown: List<AppVersion>,
+        apkMirror: List<AppVersion> = emptyList(),
+    ): List<AppVersion> =
+        (pure + uptodown + apkMirror)
+            .groupBy { it.versionCode }
+            .map { (_, same) ->
+                // Direct downloads (APKPure, Uptodown) win over APKMirror's
+                // in-app window; a plain APK wins over a bundle.
+                same.minWith(
+                    compareBy<AppVersion>(
+                        { if (it.source == com.novastore.app.core.model.SOURCE_APKMIRROR) 1 else 0 },
+                        { if (it.artifactType == com.novastore.app.core.model.ArtifactType.APK) 0 else 1 },
+                    ),
+                )
+            }
+            .sortedByDescending { it.versionCode }
+
+    override suspend fun apkMirrorPage(packageName: String, versionCode: Long): String? =
+        runCatching { apkMirrorClient.downloadPage(packageName, versionCode) }.getOrNull()
+
+    override suspend fun hasMirrorOverride(packageName: String): Boolean =
+        consumeMirrorOverride(packageName) != null
 
     override suspend fun isComboMirrorEnabled(): Boolean =
         settingsDataStore.apkComboMirrorEnabledSnapshot()
@@ -738,9 +834,13 @@ class PlayStoreRepositoryImpl @Inject constructor(
                 }
             } catch (e: AuthException) {
                 val profile = settingsDataStore.playDeviceProfileSnapshot()
-                val rebuilt = runCatching {
-                    AuthHelper.build(account.email, account.aasToken, deviceProperties.resolve(profile))
-                }.getOrNull()
+                val rebuilt = if (account.aasToken.isBlank() && authMethod == AuthMethod.DEVICE_ACCOUNT) {
+                    refreshDeviceSession(account.email, account, profile)
+                } else {
+                    runCatching {
+                        AuthHelper.build(account.email, account.aasToken, deviceProperties.resolve(profile))
+                    }.getOrNull()
+                }
                 if (rebuilt == null) {
                     // The account session is gone: the anonymous tier takes over.
                     invalidateSession()

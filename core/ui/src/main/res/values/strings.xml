@@ -559,4 +559,19 @@
     <string name="support_comment_hint">Add this comment to the transfer if your wallet or exchange asks for it.</string>
     <string name="support_network_warning">Send only via the %1$s network, otherwise the funds may be lost.</string>
     <string name="support_thanks">Thank you for your support! ❤</string>
+    <string name="account_device_pick_button">Sign in with a phone account</string>
+    <string name="account_device_pick_hint">Picks a Google account already on this phone (Google Play services or microG). No password needed.</string>
+    <string name="err_google_droidguard">Google requires its device check for this sign-in. Install microG or Google Play services, add your account there, and use “Sign in with a phone account”.</string>
+    <string name="details_download_from">Downloaded and installed from: %1$s</string>
+    <string name="details_not_on_mirrors">No version of this app is available on Google Play or the mirrors right now.</string>
+    <string name="details_dl_queued">Waiting to download…</string>
+    <string name="details_dl_paused">Paused</string>
+    <string name="details_dl_verifying">Checking the file…</string>
+    <string name="details_dl_downloading">Downloading</string>
+    <string name="details_dl_eta">≈ %1$s left</string>
+    <string name="updates_modified_retry">Try again</string>
+    <string name="apkmirror_window_close">Close</string>
+    <string name="apkmirror_window_title">APKMirror — inside Nova Store</string>
+    <string name="apkmirror_window_hint">The download starts by itself. If the site asks you to confirm you are human, do it here.</string>
+    <string name="err_apkmirror_open_page">APKMirror serves this build. Open the app page in Nova Store and tap Update: it downloads in the APKMirror window.</string>
 </resources>

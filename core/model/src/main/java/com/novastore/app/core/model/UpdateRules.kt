@@ -15,7 +15,7 @@ object UpdateRules {
     fun isRealUpdate(installed: InstalledApp, available: AppVersion): Boolean {
         val availableName = normalizeVersionName(available.versionName)
         val installedName = normalizeVersionName(installed.versionName)
-        val isMirror = available.source == SOURCE_APKCOMBO || available.source == SOURCE_APKPURE
+        val isMirror = isMirrorSource(available.source)
         if (isMirror) {
             // Unparsed page → synthetic "v<internalCode>" name: not comparable.
             if (available.versionName == "v${available.versionCode}") return false

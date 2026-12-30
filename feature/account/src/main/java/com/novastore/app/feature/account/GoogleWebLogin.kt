@@ -52,6 +52,26 @@ fun GoogleWebLoginDialog(
     var loading by remember { mutableStateOf(true) }
     var lastEmail by remember { mutableStateOf("") }
     var delivered by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    // Google's sign-in is a single-page app: after the password (and the
+    // "I agree" step) it sets the cookie without loading a new page, so
+    // page-finished events alone miss it. Check the cookie jar twice a
+    // second for as long as the dialog is open.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (!delivered) {
+            kotlinx.coroutines.delay(500)
+            val view = webView ?: continue
+            view.evaluateJavascript(EMAIL_PROBE) { raw ->
+                raw?.trim('"')?.takeIf { it.contains('@') }?.let { lastEmail = it }
+            }
+            val token = oauthCookie(view.url)
+            if (token != null && !delivered) {
+                delivered = true
+                onToken(lastEmail, token)
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -111,7 +131,7 @@ fun GoogleWebLoginDialog(
                                 }
                             }
                             loadUrl(EMBEDDED_SETUP_URL)
-                        }
+                        }.also { webView = it }
                     },
                 )
             }

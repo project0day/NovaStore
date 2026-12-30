@@ -92,6 +92,11 @@ fun AccountScreen(
     var pendingToken by remember { mutableStateOf<String?>(null) }
     var pendingEmail by remember { mutableStateOf("") }
 
+    val deviceLogin = rememberDeviceAccountLogin(
+        onToken = { mail, token -> viewModel.loginWithDevicePlayToken(mail, token) },
+        onError = { viewModel.reportError(it) },
+    )
+
     if (showWebLogin) {
         GoogleWebLoginDialog(
             onToken = { mail, token ->
@@ -192,8 +197,10 @@ fun AccountScreen(
                         busy = state.busy,
                         showPasswordForm = showPasswordForm,
                         onTogglePasswordForm = { showPasswordForm = !showPasswordForm },
-                        onDeviceLogin = { viewModel.loginWithDeviceAccount(it) },
+                        onDeviceLogin = { deviceLogin.requestToken(it) },
                         onWebLogin = { showWebLogin = true },
+                        systemAccounts = deviceLogin.available,
+                        onPickDeviceAccount = { deviceLogin.pick() },
                         email = email,
                         password = password,
                         onEmailChange = { email = it },
@@ -215,8 +222,10 @@ fun AccountScreen(
                         busy = state.busy,
                         showPasswordForm = showPasswordForm,
                         onTogglePasswordForm = { showPasswordForm = !showPasswordForm },
-                        onDeviceLogin = { viewModel.loginWithDeviceAccount(it) },
+                        onDeviceLogin = { deviceLogin.requestToken(it) },
                         onWebLogin = { showWebLogin = true },
+                        systemAccounts = deviceLogin.available,
+                        onPickDeviceAccount = { deviceLogin.pick() },
                         email = email,
                         password = password,
                         onEmailChange = { email = it },
@@ -425,6 +434,8 @@ private fun SecondaryAccountSection(
     onTogglePasswordForm: () -> Unit,
     onDeviceLogin: (String) -> Unit,
     onWebLogin: () -> Unit,
+    systemAccounts: Boolean,
+    onPickDeviceAccount: () -> Unit,
     email: String,
     password: String,
     onEmailChange: (String) -> Unit,
@@ -448,30 +459,65 @@ private fun SecondaryAccountSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        // Primary: Google's own sign-in page — works with 2-Step Verification,
-        // no App Password, no Google account on the phone required.
-        androidx.compose.material3.Button(
-            onClick = onWebLogin,
-            enabled = !busy,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) {
-            Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(UiR.string.account_google_web_button))
-        }
-        Text(
-            text = stringResource(UiR.string.account_google_web_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        if (accounts.isEmpty()) {
+        // With Google Play services or microG on the phone, its own accounts
+        // come first: the account system issues the Play token itself.
+        if (systemAccounts) {
+            androidx.compose.material3.Button(
+                onClick = onPickDeviceAccount,
+                enabled = !busy,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Icon(Icons.Filled.Smartphone, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(UiR.string.account_device_pick_button))
+            }
             Text(
-                text = stringResource(UiR.string.account_no_device_accounts),
+                text = stringResource(UiR.string.account_device_pick_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        // Google's own sign-in page — needs Google's device check, so it is
+        // the fallback when the phone has no account system of its own.
+        if (systemAccounts) {
+            OutlinedButton(
+                onClick = onWebLogin,
+                enabled = !busy,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(UiR.string.account_google_web_button))
+            }
+        } else {
+            androidx.compose.material3.Button(
+                onClick = onWebLogin,
+                enabled = !busy,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) {
+                Icon(Icons.Filled.Language, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(stringResource(UiR.string.account_google_web_button))
+            }
+            Text(
+                text = stringResource(UiR.string.account_google_web_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (accounts.isEmpty()) {
+            if (!systemAccounts) {
+                Text(
+                    text = stringResource(UiR.string.account_no_device_accounts),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else {
             Text(
                 text = stringResource(UiR.string.account_pick_account),

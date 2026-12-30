@@ -64,6 +64,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.animateFloat
+import com.novastore.app.core.ui.components.novaAccentColors
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -97,6 +102,7 @@ import com.novastore.app.core.ui.components.NovaGradientButton
 import com.novastore.app.core.ui.components.NovaRatingBar
 import com.novastore.app.core.ui.components.ShimmerBox
 import com.novastore.app.core.ui.components.SourceBadge
+import com.novastore.app.core.ui.components.sourceDisplayName
 import com.novastore.app.core.ui.components.formatDownloadCount
 import com.novastore.app.core.ui.components.formatFileSize
 import com.novastore.app.core.ui.components.novaAccentBrush
@@ -125,6 +131,13 @@ fun AppDetailsScreen(
     val downloadTask by viewModel.downloadTask.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var viewerUrl by remember { mutableStateOf<String?>(null) }
+    state.apkMirrorPage?.let { page ->
+        ApkMirrorWindow(
+            pageUrl = page,
+            onFile = { url, name, size -> viewModel.onApkMirrorFile(url, name, size) },
+            onClose = { viewModel.closeApkMirror() },
+        )
+    }
 
     fun shareApp(name: String) {
         val text = context.getString(
@@ -244,66 +257,232 @@ fun AppDetailsScreen(
  */
 @Composable
 private fun DownloadProgressPanel(task: DownloadTaskInfo?) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    // Local copies: DownloadTaskInfo lives in another Gradle module, so its
+    // properties never smart-cast across the null check.
+    val state = task?.state
+    val total = task?.totalBytes?.takeIf { it > 0 }
+    val determinate = state == DownloadState.DOWNLOADING && total != null
+    val target = if (determinate && task != null) task.progressPercent / 100f else 0f
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = target,
+        animationSpec = androidx.compose.animation.core.tween(450),
+        label = "download-progress",
+    )
+    val percent by androidx.compose.animation.core.animateIntAsState(
+        targetValue = if (determinate && task != null) task.progressPercent else 0,
+        animationSpec = androidx.compose.animation.core.tween(450),
+        label = "download-percent",
+    )
+    val accent = novaAccentColors()
+    val motion = androidx.compose.animation.core.rememberInfiniteTransition(label = "download-motion")
+    val pulse by motion.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.08f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(900),
+            androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "pulse",
+    )
+    val sweep by motion.animateFloat(
+        initialValue = -0.4f,
+        targetValue = 1.4f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.LinearEasing),
+        ),
+        label = "sweep",
+    )
+
+    val title = when (state) {
+        DownloadState.QUEUED -> stringResource(UiR.string.details_dl_queued)
+        DownloadState.PAUSED -> stringResource(UiR.string.details_dl_paused)
+        DownloadState.VERIFYING -> stringResource(UiR.string.details_dl_verifying)
+        DownloadState.DOWNLOADING -> stringResource(UiR.string.details_dl_downloading)
+        else -> stringResource(UiR.string.details_busy)
+    }
+    val subtitle = when {
+        task == null -> null
+        determinate && total != null -> buildString {
+            append(formatFileSize(task.downloadedBytes)).append(" / ").append(formatFileSize(total))
+            task.speedBytesPerSec?.takeIf { it > 0 }?.let { append(" · ").append(formatFileSize(it)).append("/s") }
+        }
+        state == DownloadState.DOWNLOADING -> formatFileSize(task.downloadedBytes)
+        else -> null
+    }
+    val eta = task?.etaMillis?.takeIf { determinate && it > 0 }?.let { formatEta(it) }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
     ) {
-        // Local copy: DownloadTaskInfo lives in another Gradle module, so its
-        // properties never smart-cast across the null check.
-        val totalBytes = task?.totalBytes
-        val activelyTransferring = task?.state == DownloadState.DOWNLOADING &&
-            totalBytes != null && totalBytes > 0
-        if (activelyTransferring && task != null) {
-            LinearProgressIndicator(
-                progress = { task.progressPercent / 100f },
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            )
-            val speed = task.speedBytesPerSec?.let { " · ${formatFileSize(it)}/s" } ?: ""
-            Text(
-                text = stringResource(
-                    UiR.string.details_progress_downloading,
-                    task.progressPercent,
-                    formatFileSize(task.downloadedBytes),
-                    formatFileSize(totalBytes),
-                ) + speed,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        } else if (task?.state == DownloadState.DOWNLOADING || task?.state == DownloadState.VERIFYING) {
-            // Transferring without a known total (or verifying): keep the
-            // indeterminate bar but still show live byte counts.
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            )
-            Text(
-                text = stringResource(
-                    UiR.string.details_progress_bytes,
-                    formatFileSize(task.downloadedBytes),
-                ),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            )
-            Text(
-                text = stringResource(UiR.string.details_busy),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .graphicsLayer { scaleX = pulse; scaleY = pulse }
+                        .background(Brush.linearGradient(listOf(accent.start, accent.end)), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (state == DownloadState.VERIFYING) Icons.Filled.CheckCircle else Icons.Filled.Download,
+                        contentDescription = null,
+                        tint = androidx.compose.ui.graphics.Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (determinate) {
+                    Text(
+                        text = "$percent%",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            brush = Brush.horizontalGradient(listOf(accent.start, accent.end)),
+                        ),
+                    )
+                }
+            }
+
+            // Gradient bar: fills with real progress, a light sweep runs over
+            // it so the transfer always looks alive; without a known size a
+            // gradient segment glides across instead.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            ) {
+                if (determinate) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Brush.horizontalGradient(listOf(accent.start, accent.end)))
+                            .drawWithContent {
+                                drawContent()
+                                val x = size.width * sweep
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(
+                                            androidx.compose.ui.graphics.Color.Transparent,
+                                            androidx.compose.ui.graphics.Color.White.copy(alpha = 0.45f),
+                                            androidx.compose.ui.graphics.Color.Transparent,
+                                        ),
+                                        startX = x - size.width * 0.25f,
+                                        endX = x + size.width * 0.25f,
+                                    ),
+                                )
+                            },
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                val w = size.width * 0.35f
+                                val x = (size.width + w) * ((sweep + 0.4f) / 1.8f) - w
+                                drawRoundRect(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(accent.start, accent.end),
+                                        startX = x,
+                                        endX = x + w,
+                                    ),
+                                    topLeft = androidx.compose.ui.geometry.Offset(x, 0f),
+                                    size = androidx.compose.ui.geometry.Size(w, size.height),
+                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+                                )
+                            },
+                    )
+                }
+            }
+            if (eta != null) {
+                Text(
+                    text = stringResource(UiR.string.details_dl_eta, eta),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
+}
+
+/**
+ * The installed app is signed differently from the offered build: Android
+ * will not update it in place. The user chooses — never a dead red error.
+ */
+@Composable
+private fun ForeignSignatureCard(
+    appName: String,
+    onReplace: () -> Unit,
+    onHide: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(UiR.string.updates_modified_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                text = stringResource(UiR.string.updates_modified_body, appName),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            OutlinedButton(
+                onClick = onReplace,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+            ) { Text(stringResource(UiR.string.updates_modified_replace), color = MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = onHide, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(UiR.string.updates_modified_hide), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = onRetry, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(UiR.string.updates_modified_retry), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** "1 min 05 s" style remaining time. */
+private fun formatEta(millis: Long): String {
+    val seconds = (millis / 1000).coerceAtLeast(1)
+    val m = seconds / 60
+    val sec = seconds % 60
+    return if (m > 0) "%d:%02d".format(m, sec) else "0:%02d".format(sec)
 }
 
 @Composable
@@ -332,7 +511,19 @@ private fun DetailsContent(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (state.busy) {
+            val taskActive = downloadTask?.state.let {
+                it == DownloadState.QUEUED || it == DownloadState.DOWNLOADING ||
+                    it == DownloadState.VERIFYING || it == DownloadState.PAUSED
+            }
+            if (state.foreignSignature && !state.busy && !taskActive) {
+                ForeignSignatureCard(
+                    appName = details.app.name,
+                    onReplace = { viewModel.uninstall() },
+                    onHide = { viewModel.hideForeignUpdate() },
+                    onRetry = { viewModel.retryForeignUpdate() },
+                )
+            }
+            if (state.busy || taskActive) {
                 DownloadProgressPanel(task = downloadTask)
             } else {
                 // Opening lives in the card's top-right corner; here only
@@ -386,36 +577,30 @@ private fun DetailsContent(
                         Text(stringResource(UiR.string.details_open_play))
                     }
                 } else if (state.action == DetailsAction.UNAVAILABLE && !versionsPending) {
-                    val browserContext = LocalContext.current
-                    OutlinedButton(
-                        onClick = {
-                            // Honest last resort: the system browser opens the
-                            // mirror search — Nova never fakes an in-app
-                            // download flow it cannot deliver.
-                            runCatching {
-                                browserContext.startActivity(
-                                    android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(
-                                            "https://apkpure.com/search?q=" +
-                                                java.net.URLEncoder.encode(details.app.packageName),
-                                        ),
-                                    ),
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(20.dp),
+                    Text(
+                        text = stringResource(UiR.string.details_not_on_mirrors),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                // Always say who serves the file before the user taps Install.
+                val from = state.bestVersion?.source
+                if (!versionsPending && from != null &&
+                    (state.action == DetailsAction.INSTALL || state.action == DetailsAction.UPDATE)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Language,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                        Text(
+                            text = stringResource(UiR.string.details_download_from, sourceDisplayName(from)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(UiR.string.details_mirror_browser))
+                        SourceBadge(source = from, compact = true)
                     }
                 }
                 Row(
@@ -626,40 +811,8 @@ private fun DetailsContent(
 
         // --- Versions ---
         if (details.versions.isNotEmpty()) {
-            val mirrorLinkVisible = details.app.source == SOURCE_PLAY ||
-                details.versions.any { it.source == SOURCE_APKPURE || it.source == SOURCE_APKCOMBO }
             SectionCard(
                 title = stringResource(UiR.string.details_versions),
-                trailing = if (mirrorLinkVisible) {
-                    {
-                        val browserContext = LocalContext.current
-                        TextButton(
-                            onClick = {
-                                runCatching {
-                                    browserContext.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(
-                                                "https://apkpure.com/search?q=" +
-                                                    java.net.URLEncoder.encode(details.app.packageName),
-                                            ),
-                                        ),
-                                    )
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(UiR.string.details_mirror_browser),
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
             ) {
                 val best = state.bestVersion
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -680,7 +833,7 @@ private fun DetailsContent(
         // --- Privacy & security ---
         SectionCard(title = stringResource(UiR.string.details_privacy)) {
             val latest = state.bestVersion ?: details.versions.maxByOrNull { it.versionCode }
-            InfoRow(stringResource(UiR.string.details_row_source), latest?.source ?: details.app.source)
+            InfoRow(stringResource(UiR.string.details_row_source), sourceDisplayName(latest?.source ?: details.app.source))
             InfoRow(stringResource(UiR.string.details_row_license), details.app.license ?: "—")
             latest?.signer?.let { InfoRow(stringResource(UiR.string.details_row_signer), "${it.take(16)}…") }
             latest?.sha256?.let { InfoRow(stringResource(UiR.string.details_row_sha), "${it.take(16)}…") }
@@ -1380,6 +1533,7 @@ private fun VersionRow(version: AppVersion, selected: Boolean, installed: Boolea
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            SourceBadge(source = version.source, compact = true)
             Icon(
                 imageVector = Icons.Filled.Download,
                 contentDescription = null,

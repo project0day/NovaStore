@@ -362,6 +362,17 @@ class UpdatesViewModel @Inject constructor(
         )
     }
 
+    /** Clears a "signed differently" verdict and tries the update again. */
+    fun retryForeign(candidate: UpdateCandidate) {
+        viewModelScope.launch {
+            updatesRepository.saveCandidate(
+                candidate.copy(confidence = com.novastore.app.core.model.UpdateConfidence.EXACT),
+                com.novastore.app.core.model.UpdateState.DISCOVERED,
+            )
+            updateApp(candidate.installed.packageName)
+        }
+    }
+
     /** Hides only this exact versionCode of the app. */
     fun ignoreVersion(packageName: String, versionCode: Long) {
         viewModelScope.launch {

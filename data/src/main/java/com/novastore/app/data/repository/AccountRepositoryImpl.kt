@@ -121,6 +121,29 @@ class AccountRepositoryImpl @Inject constructor(
             AccountState.SignedIn(email.trim(), AuthMethod.DEVICE_ACCOUNT).also { state.value = it }
         }
 
+    override suspend fun signInWithDevicePlayToken(email: String, playToken: String): AccountState =
+        withContext(dispatcherProvider.io) {
+            val trimmed = email.trim()
+            val profile = settingsDataStore.playDeviceProfileSnapshot()
+            val auth = try {
+                DeviceAccountAuth.loginWithPlayToken(trimmed, playToken, deviceProperties.resolve(profile))
+            } catch (e: IOException) {
+                throw PlayStoreException(
+                    NovaError.Network(userMessage = "Could not reach Google: ${e.message}", cause = e),
+                )
+            } catch (t: Throwable) {
+                android.util.Log.w("NovaAuth", "device sign-in refused: ${t.message}")
+                throw PlayStoreException(
+                    NovaError.Account(
+                        userMessage = "Google Play did not accept the device account: ${t.message}",
+                        cause = t,
+                    ),
+                )
+            }
+            persist(auth, AuthMethod.DEVICE_ACCOUNT, profile)
+            AccountState.SignedIn(trimmed, AuthMethod.DEVICE_ACCOUNT).also { state.value = it }
+        }
+
     override suspend fun signInWithWebToken(email: String, oauthToken: String): AccountState =
         withContext(dispatcherProvider.io) {
             val trimmed = email.trim()

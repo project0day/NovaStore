@@ -191,7 +191,7 @@ class VerifyArtifactUseCase @Inject constructor(
         // Signing certificate compatibility with the installed version.
         val archiveDigest = signatureVerifier.archiveCertDigest(contents.baseApk)
         if (candidate.installed.signingCertDigest != null && archiveDigest != null) {
-            if (signatureVerifier.matches(candidate.installed.signingCertDigest, archiveDigest) == false) {
+            if (signatureVerifier.archiveAccepts(candidate.installed.signingCertDigest, contents.baseApk) == false) {
                 contents.extractedDir.deleteRecursively()
                 updatesRepository.transition(version.packageName, UpdateState.FAILED)
                 return AppResult.failure(NovaError.SignatureMismatch)

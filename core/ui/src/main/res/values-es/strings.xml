@@ -559,4 +559,19 @@
     <string name="support_comment_hint">Añade este comentario a la transferencia si tu billetera o exchange lo pide.</string>
     <string name="support_network_warning">Envía solo por la red %1$s; de lo contrario, los fondos pueden perderse.</string>
     <string name="support_thanks">¡Gracias por tu apoyo! ❤</string>
+    <string name="account_device_pick_button">Iniciar sesión con una cuenta del teléfono</string>
+    <string name="account_device_pick_hint">Elige una cuenta de Google que ya esté en este teléfono (servicios de Google Play o microG). No hace falta contraseña.</string>
+    <string name="err_google_droidguard">Google exige su verificación del dispositivo para este inicio de sesión. Instala microG o los servicios de Google Play, añade tu cuenta allí y usa «Iniciar sesión con una cuenta del teléfono».</string>
+    <string name="details_download_from">Se descarga e instala desde: %1$s</string>
+    <string name="details_not_on_mirrors">Ahora mismo no hay ninguna versión de esta app en Google Play ni en los espejos.</string>
+    <string name="details_dl_queued">En cola para descargar…</string>
+    <string name="details_dl_paused">En pausa</string>
+    <string name="details_dl_verifying">Comprobando el archivo…</string>
+    <string name="details_dl_downloading">Descargando</string>
+    <string name="details_dl_eta">Quedan ≈ %1$s</string>
+    <string name="updates_modified_retry">Reintentar</string>
+    <string name="apkmirror_window_close">Cerrar</string>
+    <string name="apkmirror_window_title">APKMirror — dentro de Nova Store</string>
+    <string name="apkmirror_window_hint">La descarga empieza sola. Si el sitio pide confirmar que eres humano, hazlo aquí.</string>
+    <string name="err_apkmirror_open_page">Esta versión viene de APKMirror. Abre la página de la app en Nova Store y toca Actualizar: se descarga en la ventana de APKMirror.</string>
 </resources>

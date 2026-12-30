@@ -560,4 +560,19 @@
     <string name="support_comment_hint">Укажите этот комментарий в переводе, если кошелёк или биржа его просит.</string>
     <string name="support_network_warning">Отправляйте только через сеть %1$s, иначе средства могут потеряться.</string>
     <string name="support_thanks">Спасибо за поддержку! ❤</string>
+    <string name="account_device_pick_button">Войти аккаунтом телефона</string>
+    <string name="account_device_pick_hint">Выберите аккаунт Google, который уже есть на телефоне (сервисы Google Play или microG). Пароль не нужен.</string>
+    <string name="err_google_droidguard">Для такого входа Google требует проверку устройства. Установите microG или сервисы Google Play, добавьте там аккаунт и нажмите «Войти аккаунтом телефона».</string>
+    <string name="details_download_from">Скачивание и установка из: %1$s</string>
+    <string name="details_not_on_mirrors">Сейчас этого приложения нет ни в Google Play, ни на зеркалах.</string>
+    <string name="details_dl_queued">В очереди на загрузку…</string>
+    <string name="details_dl_paused">Пауза</string>
+    <string name="details_dl_verifying">Проверка файла…</string>
+    <string name="details_dl_downloading">Скачивание</string>
+    <string name="details_dl_eta">Осталось ≈ %1$s</string>
+    <string name="updates_modified_retry">Попробовать снова</string>
+    <string name="apkmirror_window_close">Закрыть</string>
+    <string name="apkmirror_window_title">APKMirror — внутри Nova Store</string>
+    <string name="apkmirror_window_hint">Скачивание начнётся само. Если сайт попросит подтвердить, что вы человек, сделайте это здесь.</string>
+    <string name="err_apkmirror_open_page">Эту сборку даёт APKMirror. Откройте страницу приложения в Nova Store и нажмите «Обновить» — файл скачается в окне APKMirror.</string>
 </resources>

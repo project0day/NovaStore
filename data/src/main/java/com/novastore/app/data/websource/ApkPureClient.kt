@@ -5,6 +5,8 @@ import com.novastore.app.core.model.AppVersion
 import com.novastore.app.core.model.ArtifactType
 import com.novastore.app.core.model.SOURCE_APKPURE
 import java.io.IOException
+import java.net.URLDecoder
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -19,17 +21,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * Nova community mirror on top of APKPure's public web pages.
+ * Nova community mirror backed by APKPure's app API (api.pureapk.com).
  *
- * Completes the anonymous access scheme: the Nova Web Catalog
- * ([PlayWebClient]) provides metadata for every app, and this mirror
- * provides version histories and downloadable APK files without any
- * account — the two together make anonymous updates for Google Play apps
- * possible without servers, token dispensers or pooled accounts.
+ * The API is the one APKPure's own Android client uses, so it answers
+ * ordinary phones: no web pages, no browser checks, no browser hand-off.
+ * One request per app returns its recent builds as signed download links
+ * that already carry everything Nova needs (type, size, version name and
+ * code), matched to this phone's CPU and Android version.
  *
- * Honest limitations: the mirror is a public website; some networks or
- * regions may block it, and apps that only ship as XAPK bundles cannot be
- * installed account-lessly yet. Every failure degrades gracefully.
+ * Honest limitations: the mirror is a public service; some networks or
+ * regions may block it. Every failure degrades gracefully.
  */
 @Singleton
 class ApkPureClient @Inject constructor(
@@ -44,28 +45,22 @@ class ApkPureClient @Inject constructor(
         val isBundle: Boolean,
     )
 
+    private data class Build(val version: AppVersion, val url: String, val fetchedAt: Long)
+
     private val http: OkHttpClient = baseClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
-        .addInterceptor { chain ->
-            chain.proceed(
-                chain.request().newBuilder()
-                    .header("User-Agent", DESKTOP_UA)
-                    .header("Accept", "text/html,application/xhtml+xml")
-                    .header("Accept-Language", "en-US,en;q=0.9")
-                    .header("Referer", "https://apkpure.com/")
-                    .build(),
-            )
-        }
         .build()
 
     private val requestGate = Semaphore(4)
 
-    /** package -> app path segment ("/slug/package"), resolved once per process. */
-    private val appPaths = ConcurrentHashMap<String, String>()
-    private val pathTimestamps = ConcurrentHashMap<String, Long>()
-    private val versionsCache = ConcurrentHashMap<String, List<AppVersion>>()
-    private val versionsTimestamps = ConcurrentHashMap<String, Long>()
+    /** package -> latest build (detail endpoint, a few KB). */
+    private val latestCache = ConcurrentHashMap<String, List<Build>>()
+    /** package -> screenshot URLs from the detail listing. */
+    private val screenshotCache = ConcurrentHashMap<String, Pair<Long, List<String>>>()
+
+    /** package -> full history (version endpoint, up to several MB). */
+    private val historyCache = ConcurrentHashMap<String, List<Build>>()
 
     // ------------------------------------------------------------------
     // Public API
@@ -77,17 +72,7 @@ class ApkPureClient @Inject constructor(
      */
     suspend fun versions(packageName: String): List<AppVersion> =
         withContext(dispatcherProvider.io) {
-            val cached = versionsCache[packageName]
-            val fresh = cached != null &&
-                System.currentTimeMillis() - (versionsTimestamps[packageName] ?: 0) < VERSIONS_TTL
-            if (fresh && cached != null) return@withContext cached
-
-            val path = resolveAppPath(packageName) ?: return@withContext emptyList()
-            val html = fetch("$BASE$path/versions") ?: return@withContext emptyList()
-            val parsed = parseVersions(packageName, html)
-            versionsCache[packageName] = parsed
-            versionsTimestamps[packageName] = System.currentTimeMillis()
-            parsed
+            latest(packageName, maxAge = VERSIONS_TTL).map { it.version }
         }
 
     /** Bulk lookup used by the update scan — parallel but bounded. */
@@ -105,152 +90,168 @@ class ApkPureClient @Inject constructor(
         }
 
     /**
-     * Resolves the concrete downloadable artifact of one version.
-     * Returns null when the mirror cannot serve it (blocked, paid, or
-     * only available as an unsupported XAPK bundle).
+     * The signed download link of one build. Links expire, so a listing
+     * older than [LINK_TTL] is fetched again first.
      */
     suspend fun resolveDownload(packageName: String, versionCode: Long): DownloadSpec? =
         withContext(dispatcherProvider.io) {
-            val path = resolveAppPath(packageName) ?: return@withContext null
-            val html = fetch("$BASE$path/download/$versionCode?from=versions")
+            // The latest build is what nearly every install wants; the full
+            // history (large for big apps) is only read for older builds.
+            val build = latest(packageName, maxAge = LINK_TTL)
+                .firstOrNull { it.version.versionCode == versionCode }
+                ?: history(packageName, maxAge = LINK_TTL)
+                    .firstOrNull { it.version.versionCode == versionCode }
                 ?: return@withContext null
-            parseDownloadLink(html)
+            val bundle = build.version.artifactType == ArtifactType.APK_SET
+            DownloadSpec(
+                url = build.url,
+                fileName = "$packageName-$versionCode." + if (bundle) "xapk" else "apk",
+                sizeBytes = build.version.size,
+                isBundle = bundle,
+            )
+        }
+
+    /**
+     * Store screenshots of [packageName] (full size, in order) — the backup
+     * gallery when Google Play's pages give none. Empty when unknown.
+     */
+    suspend fun screenshots(packageName: String): List<String> =
+        withContext(dispatcherProvider.io) {
+            val now = System.currentTimeMillis()
+            screenshotCache[packageName]?.takeIf { now - it.first < VERSIONS_TTL }?.let { return@withContext it.second }
+            val body = fetch(detailUrl(packageName)) ?: return@withContext emptyList()
+            val shots = SCREENSHOT_URL.findAll(body)
+                .mapNotNull { m -> m.groupValues[2].toIntOrNull()?.let { it to m.groupValues[1] } }
+                .distinctBy { it.first }
+                .sortedBy { it.first }
+                .map { (_, base) -> "$base?fakeurl=1&type=.jpg" }
+                .toList()
+            screenshotCache[packageName] = now to shots
+            shots
         }
 
     /** True when the mirror answers at all (used for honest status UI). */
     suspend fun isReachable(): Boolean = withContext(dispatcherProvider.io) {
-        fetchHead("$BASE") != null
+        fetch(detailUrl("com.android.chrome")) != null
     }
 
     // ------------------------------------------------------------------
-    // Path resolution (slug) via search-by-package
-    // ------------------------------------------------------------------
 
-    private suspend fun resolveAppPath(packageName: String): String? {
-        val fresh = appPaths[packageName]?.let {
-            System.currentTimeMillis() - (pathTimestamps[packageName] ?: 0) < PATH_TTL
-        } ?: false
-        if (fresh) return appPaths[packageName]
+    private fun latest(packageName: String, maxAge: Long): List<Build> =
+        cached(latestCache, packageName, maxAge, detailUrl(packageName))
 
-        val html = fetch("${BASE}search?q=${packageName}") ?: return null
-        val path = APP_LINK.find(html)?.groupValues?.get(1) ?: return null
-        appPaths[packageName] = path
-        pathTimestamps[packageName] = System.currentTimeMillis()
-        return path
+    private fun history(packageName: String, maxAge: Long): List<Build> =
+        cached(historyCache, packageName, maxAge, "$API/m/v3/cms/app_version?hl=en-US&package_name=$packageName")
+
+    private fun cached(
+        cache: ConcurrentHashMap<String, List<Build>>,
+        packageName: String,
+        maxAge: Long,
+        url: String,
+    ): List<Build> {
+        val now = System.currentTimeMillis()
+        cache[packageName]?.let { hit ->
+            if (hit.isNotEmpty() && now - hit.first().fetchedAt < maxAge) return hit
+        }
+        val body = fetch(url) ?: return cache[packageName].orEmpty()
+        val parsed = parseBuilds(packageName, body, now)
+        if (parsed.isNotEmpty()) cache[packageName] = parsed
+        return parsed
     }
 
-    // ------------------------------------------------------------------
-    // Fetching
-    // ------------------------------------------------------------------
+    private fun detailUrl(packageName: String) =
+        "$API/m/v3/app/detail?hl=en-US&package_name=$packageName"
 
     private fun fetch(url: String): String? =
         try {
-            http.newCall(Request.Builder().url(url).get().build()).execute().use { r ->
-                when {
-                    !r.isSuccessful -> null // 403 = blocked/region — degrade quietly
-                    r.body == null -> null
-                    else -> r.body!!.string()
-                }
+            val abis = android.os.Build.SUPPORTED_ABIS.joinToString(",").ifEmpty { "arm64-v8a" }
+            val request = Request.Builder().url(url).get()
+                .header("x-sv", android.os.Build.VERSION.SDK_INT.toString())
+                .header("x-abis", abis)
+                .header("x-gp", "1")
+                .build()
+            http.newCall(request).execute().use { r ->
+                if (r.isSuccessful) r.body?.bytes()?.toString(Charsets.ISO_8859_1) else null
             }
         } catch (e: IOException) {
             null
         }
 
-    private fun fetchHead(url: String): Any? = try {
-        http.newCall(Request.Builder().url(url).head().build()).execute().use { r -> r.code }
-    } catch (e: IOException) {
-        null
-    }
-
     // ------------------------------------------------------------------
     // Parsing
     // ------------------------------------------------------------------
 
-    internal fun parseVersions(packageName: String, html: String): List<AppVersion> {
-        val results = mutableListOf<AppVersion>()
-        val seen = HashSet<Long>()
-        val linkRegex = DOWNLOAD_LINK.toRegex()
-        val matches = linkRegex.findAll(html).toList()
-        for ((index, match) in matches.withIndex()) {
-            val code = match.groupValues[2].toLongOrNull() ?: continue
-            if (!seen.add(code)) continue
-
-            val from = (match.range.first - VERSION_CONTEXT).coerceAtLeast(0)
-            val to = (match.range.last + VERSION_CONTEXT).coerceAtMost(html.length)
-            val context = html.substring(from, to)
-
-            val versionName = versionNameIn(context)
-            val size = SIZE_BYTES.find(context)?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull()
-            val isBundle = context.contains("XAPK", ignoreCase = true)
-            val date = DATE_IN_CONTEXT.find(context)?.groupValues?.get(1)
-
-            results += AppVersion(
-                packageName = packageName,
-                versionCode = code,
-                versionName = versionName ?: "v$code",
-                source = SOURCE_APKPURE,
-                size = size,
-                downloadUrl = "", // resolved fresh at download time
-                sha256 = null,
-                minSdk = null,
-                targetSdk = null,
-                addedAt = date?.let(::parseDate),
-                artifactType = if (isBundle) ArtifactType.APK_SET else ArtifactType.APK,
-                signer = null,
-                nativeCode = emptyList(),
+    /**
+     * The listing is a binary message; its download links are plain text
+     * inside it. Each link's "c" parameter holds the build's metadata:
+     * "1|CATEGORY|base64(dev=…&t=apk|xapk&s=size&vn=name&vc=code)".
+     * One build may be listed as APK and XAPK: the plain APK wins.
+     */
+    private fun parseBuilds(packageName: String, body: String, now: Long): List<Build> {
+        val byCode = LinkedHashMap<Long, Build>()
+        for (match in DOWNLOAD_URL.findAll(body)) {
+            val url = match.value
+            val meta = metaOf(url) ?: continue
+            if (meta["pkg"] != null && meta["pkg"] != packageName) continue
+            val code = meta["vc"]?.toLongOrNull() ?: continue
+            val bundle = meta["t"].equals("xapk", ignoreCase = true) ||
+                match.groupValues[1].equals("XAPK", ignoreCase = true)
+            val existing = byCode[code]
+            if (existing != null && (bundle || existing.version.artifactType == ArtifactType.APK)) continue
+            byCode[code] = Build(
+                version = AppVersion(
+                    packageName = packageName,
+                    versionCode = code,
+                    versionName = meta["vn"]?.takeIf { it.isNotBlank() } ?: "v$code",
+                    source = SOURCE_APKPURE,
+                    size = meta["s"]?.toLongOrNull(),
+                    downloadUrl = "", // resolved fresh at download time
+                    sha256 = null,
+                    minSdk = null,
+                    targetSdk = null,
+                    addedAt = null,
+                    artifactType = if (bundle) ArtifactType.APK_SET else ArtifactType.APK,
+                    signer = null,
+                    nativeCode = emptyList(),
+                ),
+                url = url,
+                fetchedAt = now,
             )
         }
-        return results.take(VERSIONS_LIMIT)
+        return byCode.values.sortedByDescending { it.version.versionCode }.take(VERSIONS_LIMIT)
     }
 
-    private fun versionNameIn(context: String): String? =
-        NAMED_VERSION.find(context)?.groupValues?.get(1)
-
-    internal fun parseDownloadLink(html: String): DownloadSpec? {
-        val direct = PURE_CD_URL.find(html)?.groupValues?.get(1)
-            ?: APK_FILE_URL.find(html)?.groupValues?.get(1)
-            ?: IFRAME_SRC.find(html)?.groupValues?.get(1)
-            ?: return null
-        val name = direct.substringAfterLast('/').substringBefore('?')
-        val size = SIZE_BYTES.find(html)?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull()
-        val isBundle = direct.contains(".xapk", true) || direct.contains(".apkm", true) ||
-            name.contains(".xapk", true) || name.contains(".apkm", true)
-        return DownloadSpec(
-            url = direct,
-            fileName = when {
-                isBundle && !name.endsWith(".xapk", true) && !name.endsWith(".apkm", true) -> "$name.xapk"
-                !isBundle && !name.endsWith(".apk", true) -> "$name.apk"
-                else -> name
-            },
-            sizeBytes = size,
-            isBundle = isBundle,
-        )
-    }
-
-    private fun parseDate(text: String): Long? = runCatching {
-        java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.US).parse(text)?.time
+    private fun metaOf(url: String): Map<String, String>? = runCatching {
+        val query = url.substringAfter('?', "")
+        val params = query.split('&').associate {
+            it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
+        }
+        val encoded = params["c"]?.split('|')?.getOrNull(2) ?: return null
+        val decoded = String(Base64.getUrlDecoder().decode(padded(encoded.replace('+', '-').replace('/', '_'))))
+        val meta = decoded.split('&').associate {
+            it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
+        }.toMutableMap()
+        params["_p"]?.let { p ->
+            runCatching { String(Base64.getUrlDecoder().decode(padded(p))) }.getOrNull()
+                ?.let { meta["pkg"] = it }
+        }
+        meta
     }.getOrNull()
+
+    private fun padded(s: String): String = s.trimEnd('=') + "=".repeat((4 - s.trimEnd('=').length % 4) % 4)
 
     // ------------------------------------------------------------------
 
     private companion object {
-        const val BASE = "https://apkpure.com"
-        const val DESKTOP_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+        const val API = "https://api.pureapk.com"
         const val VERSIONS_LIMIT = 12
-        const val VERSION_CONTEXT = 1200
         const val VERSIONS_TTL = 6 * 60 * 60 * 1000L
-        const val PATH_TTL = 24 * 60 * 60 * 1000L
+        /** Signed links live about a day; refresh well before that. */
+        const val LINK_TTL = 60 * 60 * 1000L
 
-        /** "/slug/package" of the first app card on a search page. */
-        val APP_LINK = Regex("""href="(/[a-zA-Z0-9._-]+/([a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)+))"""")
-        val DOWNLOAD_LINK = """href="([^"]*/download/(\d+)[^"]*)""""
-        val NAMED_VERSION = Regex(""":?>((?:\d+\.){1,3}\d+[0-9A-Za-z.\-_]{0,24})<""")
-        val SIZE_BYTES = Regex("""([0-9][0-9,.]*)\s*(?:MB|Mb|mb)""")
-        val DATE_IN_CONTEXT = Regex("""([A-Z][a-z]{2} [0-9]{1,2}, [0-9]{4})""")
-        val PURE_CD_URL = Regex("""(https://d\.apkpure\.[a-z]+/[^"'\s<>]+)""")
-        val APK_FILE_URL = Regex("""href="(https?://[^"]+\.(?:apk|xapk|apkm)[^"]*)"""")
-        val IFRAME_SRC = Regex("""<iframe[^>]+src="([^"]+)"""")
+        /** ".../screen-3.jpg" — group 1: the image without query, group 2: its index. */
+        val SCREENSHOT_URL = Regex("""(https://image\.winudf\.com/v2/image1/[A-Za-z0-9_=-]+/screen-(\d+)\.jpg)""")
+
+        val DOWNLOAD_URL = Regex("""https://download\.pureapk\.com/b/([A-Za-z]+)/[A-Za-z0-9._~%/?=&|+-]+""")
     }
 }

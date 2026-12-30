@@ -34,6 +34,18 @@ const val SOURCE_APKPURE = "apkpure"
 const val SOURCE_APKCOMBO = "apkcombo"
 
 /**
+ * Uptodown — its catalog API (the one its Android app uses): version info
+ * and direct download links, no web pages and no browser checks.
+ */
+const val SOURCE_UPTODOWN = "uptodown"
+
+/**
+ * APKMirror — versions from its update-checker API; the file is fetched in
+ * Nova's in-app APKMirror window (its download pages need a real browser).
+ */
+const val SOURCE_APKMIRROR = "apkmirror"
+
+/**
  * Nova GitHub catalog — release-tracked repositories whose APK assets are
  * installed straight from GitHub Releases.
  */
@@ -60,3 +72,8 @@ val RELEASE_SOURCES: Set<String> = setOf(SOURCE_GITHUB, SOURCE_GITLAB, SOURCE_CO
  */
 fun isReleaseCatalogKey(packageName: String): Boolean =
     packageName.startsWith("github.") || packageName.startsWith("gitlab.") || packageName.startsWith("codeberg.")
+
+/** Account-less download mirrors (their builds come from Play, served by a third party). */
+val MIRROR_SOURCES: Set<String> = setOf(SOURCE_APKPURE, SOURCE_APKCOMBO, SOURCE_UPTODOWN, SOURCE_APKMIRROR)
+
+fun isMirrorSource(source: String?): Boolean = source != null && source in MIRROR_SOURCES

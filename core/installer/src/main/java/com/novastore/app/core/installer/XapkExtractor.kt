@@ -68,7 +68,12 @@ class XapkExtractor @Inject constructor(
         // (binary, not manifest.json) and OBB blobs carry no ZIP entries at all,
         // so this is unambiguous.
         return runCatching {
-            ZipFile(file).use { zip -> zip.getEntry("manifest.json") != null }
+            ZipFile(file).use { zip ->
+                zip.getEntry("manifest.json") != null ||
+                    // Plain split set (Uptodown, APKS): APK files at the top
+                    // level and no AndroidManifest.xml of its own.
+                    (zip.getEntry("AndroidManifest.xml") == null && rootApkNames(zip).isNotEmpty())
+            }
         }.getOrDefault(false)
     }
 
@@ -106,7 +111,8 @@ class XapkExtractor @Inject constructor(
         val splits: List<Pair<String, File>> = manifest
             ?.optJSONArray("split_apks")
             ?.let { array -> pairsFrom(array, dir) }
-            ?: emptyList()
+            ?.takeIf { it.isNotEmpty() }
+            ?: pairsFromFiles(dir)
 
         val base = splits.firstOrNull { it.first == "base" }?.second
             ?: File(dir, "Android/base.apk").takeIf { it.exists() }
@@ -128,6 +134,29 @@ class XapkExtractor @Inject constructor(
             obbFiles = obb,
         )
     }
+
+    /**
+     * Split set without a manifest: "base.apk" or "<package>.apk" is the
+     * base, every "config.*" / "split_config.*" APK a config split.
+     */
+    private fun pairsFromFiles(dir: File): List<Pair<String, File>> {
+        val apks = dir.listFiles { f -> f.isFile && f.name.endsWith(".apk", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        if (apks.isEmpty()) return emptyList()
+        fun idOf(file: File) = file.name.removeSuffix(".apk").removeSuffix(".APK").removePrefix("split_")
+        val configs = apks.filter { idOf(it).startsWith("config.") }
+        val base = apks.firstOrNull { it.name.equals("base.apk", ignoreCase = true) }
+            ?: (apks - configs.toSet()).maxByOrNull { it.length() }
+            ?: return emptyList()
+        return listOf("base" to base) + (apks - base).map { idOf(it) to it }
+    }
+
+    private fun rootApkNames(zip: ZipFile): List<String> =
+        zip.entries().asSequence()
+            .map { it.name }
+            .filter { !it.contains('/') && it.endsWith(".apk", ignoreCase = true) }
+            .toList()
 
     /** (id, file) pairs of the manifest's split_apks array. */
     private fun pairsFrom(array: JSONArray, dir: File): List<Pair<String, File>> {

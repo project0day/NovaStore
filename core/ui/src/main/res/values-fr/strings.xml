@@ -559,4 +559,19 @@
     <string name="support_comment_hint">Ajoutez ce commentaire au transfert si votre portefeuille ou votre plateforme le demande.</string>
     <string name="support_network_warning">Envoyez uniquement via le réseau %1$s, sinon les fonds peuvent être perdus.</string>
     <string name="support_thanks">Merci pour votre soutien ! ❤</string>
+    <string name="account_device_pick_button">Se connecter avec un compte du téléphone</string>
+    <string name="account_device_pick_hint">Choisissez un compte Google déjà présent sur ce téléphone (services Google Play ou microG). Aucun mot de passe requis.</string>
+    <string name="err_google_droidguard">Google exige sa vérification de l\'appareil pour cette connexion. Installez microG ou les services Google Play, ajoutez-y votre compte et utilisez « Se connecter avec un compte du téléphone ».</string>
+    <string name="details_download_from">Téléchargé et installé depuis : %1$s</string>
+    <string name="details_not_on_mirrors">Aucune version de cette app n\'est disponible sur Google Play ou les miroirs pour le moment.</string>
+    <string name="details_dl_queued">En attente de téléchargement…</string>
+    <string name="details_dl_paused">En pause</string>
+    <string name="details_dl_verifying">Vérification du fichier…</string>
+    <string name="details_dl_downloading">Téléchargement</string>
+    <string name="details_dl_eta">Encore ≈ %1$s</string>
+    <string name="updates_modified_retry">Réessayer</string>
+    <string name="apkmirror_window_close">Fermer</string>
+    <string name="apkmirror_window_title">APKMirror — dans Nova Store</string>
+    <string name="apkmirror_window_hint">Le téléchargement démarre tout seul. Si le site demande de confirmer que vous êtes humain, faites-le ici.</string>
+    <string name="err_apkmirror_open_page">Cette version vient d’APKMirror. Ouvrez la page de l’app dans Nova Store et touchez Mettre à jour : elle se télécharge dans la fenêtre APKMirror.</string>
 </resources>

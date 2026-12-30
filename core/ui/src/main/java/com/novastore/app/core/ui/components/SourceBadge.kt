@@ -55,12 +55,22 @@ fun SourceBadge(
             MaterialTheme.colorScheme.tertiary,
         )
         SOURCE_APKPURE -> Triple(
-            "Mirror",
+            "APKPure",
+            MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+            MaterialTheme.colorScheme.secondary,
+        )
+        com.novastore.app.core.model.SOURCE_APKMIRROR -> Triple(
+            "APKMirror",
+            MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+            MaterialTheme.colorScheme.secondary,
+        )
+        com.novastore.app.core.model.SOURCE_UPTODOWN -> Triple(
+            "Uptodown",
             MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
             MaterialTheme.colorScheme.secondary,
         )
         SOURCE_APKCOMBO -> Triple(
-            "Mirror",
+            "APKCombo",
             MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
             MaterialTheme.colorScheme.secondary,
         )
@@ -80,6 +90,24 @@ fun SourceBadge(
             .background(container, RoundedCornerShape(8.dp))
             .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 3.dp),
     )
+}
+
+/**
+ * Where a build is downloaded from, for "Downloaded and installed from …":
+ * the service name plus its host, so the user knows exactly who serves the file.
+ */
+fun sourceDisplayName(source: String?): String = when (source?.lowercase()) {
+    null, "" -> "—"
+    SOURCE_PLAY -> "Google Play (play.google.com)"
+    SOURCE_FDROID -> "F-Droid (f-droid.org)"
+    SOURCE_GITHUB -> "GitHub (github.com)"
+    SOURCE_GITLAB -> "GitLab (gitlab.com)"
+    com.novastore.app.core.model.SOURCE_CODEBERG -> "Codeberg (codeberg.org)"
+    SOURCE_APKPURE -> "APKPure (apkpure.com)"
+    SOURCE_APKCOMBO -> "APKCombo (apkcombo.com)"
+    com.novastore.app.core.model.SOURCE_UPTODOWN -> "Uptodown (uptodown.com)"
+    com.novastore.app.core.model.SOURCE_APKMIRROR -> "APKMirror (apkmirror.com)"
+    else -> prettifySource(source)
 }
 
 /** "izzy_on_droid" -> "Izzy On Droid"; keeps repository ids readable. */

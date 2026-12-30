@@ -67,7 +67,7 @@ class DownloadUpdateUseCase @Inject constructor(
     }
 
     private fun isMirrorOrWeb(source: String): Boolean =
-        source == SOURCE_APKPURE || source == SOURCE_APKCOMBO || source == SOURCE_PLAY_WEB
+        com.novastore.app.core.model.isMirrorSource(source) || source == SOURCE_PLAY_WEB
 
     suspend operator fun invoke(candidate: UpdateCandidate): AppResult<File> {
         val result = download(candidate)
@@ -112,7 +112,7 @@ class DownloadUpdateUseCase @Inject constructor(
                     }
                 }
             }
-        } else if (version.source == SOURCE_APKPURE || version.source == SOURCE_APKCOMBO || version.source == SOURCE_PLAY_WEB) {
+        } else if (com.novastore.app.core.model.isMirrorSource(version.source) || version.source == SOURCE_PLAY_WEB) {
             // Nova anonymous tier, unified mirror chain: APKPure by code →
             // APKPure by version name → APKCombo by name. No single mirror's
             // blind spot (Cloudflare page, JS-gated link, synthetic code)
@@ -129,6 +129,15 @@ class DownloadUpdateUseCase @Inject constructor(
                 // (anonymous session works too). Only when that is also
                 // impossible does the user see an error — never a dead end
                 // because one mirror hides its link behind page scripts.
+                if (version.source == com.novastore.app.core.model.SOURCE_APKMIRROR) {
+                    return AppResult.failure(
+                        NovaError.Metadata(
+                            userMessage = "APKMirror build: open the app page in Nova Store and tap Update " +
+                                "to download it in the APKMirror window.",
+                            packageName = version.packageName,
+                        ),
+                    )
+                }
                 val play = runCatching { playStoreRepository.resolvePlayLatest(version.packageName) }.getOrNull()
                 if (play != null && play.versionCode > candidate.installed.versionCode) {
                     return download(candidate.copy(available = play, source = SOURCE_PLAY))

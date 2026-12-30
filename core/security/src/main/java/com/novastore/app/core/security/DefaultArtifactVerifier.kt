@@ -64,7 +64,8 @@ class DefaultArtifactVerifier @Inject constructor(
         // 5. Signing certificate compatibility with the installed version
         val archiveDigest = signatureVerifier.archiveCertDigest(file)
         if (installedCertDigest != null && archiveDigest != null) {
-            val match = signatureVerifier.matches(installedCertDigest, archiveDigest)
+            // Key rotation (v3 lineage) counts as the same developer.
+            val match = signatureVerifier.archiveAccepts(installedCertDigest, file)
             if (match == false) {
                 return@withContext VerificationResult.Invalid(NovaError.SignatureMismatch)
             }

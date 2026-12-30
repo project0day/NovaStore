@@ -91,6 +91,13 @@ data class AppDetailsUiState(
      * screenshots, mirror versions): empty blocks show placeholders, not gaps.
      */
     val enriching: Boolean = false,
+    /**
+     * The installed app is signed with a different key than the offered
+     * build (a mod or a rebuilt copy): it cannot be updated in place.
+     */
+    val foreignSignature: Boolean = false,
+    /** APKMirror's download page, shown in the in-app APKMirror window. */
+    val apkMirrorPage: String? = null,
 ) {
     val isInstalled: Boolean get() = installed != null
     val updateAvailable: Boolean get() = action == DetailsAction.UPDATE
@@ -110,6 +117,7 @@ class AppDetailsViewModel @Inject constructor(
     private val settingsDataStore: com.novastore.app.core.datastore.SettingsDataStore,
     private val catalogRepository: com.novastore.app.domain.repository.CatalogRepository,
     private val releaseTracking: com.novastore.app.domain.repository.ReleaseTrackingRepository,
+    private val playStoreRepository: com.novastore.app.domain.repository.PlayStoreRepository,
     downloadQueue: GetDownloadQueueUseCase,
 ) : ViewModel() {
 
@@ -184,7 +192,17 @@ class AppDetailsViewModel @Inject constructor(
                     preview = catalogRepository.preview(pkg),
                     details = null,
                     releaseLink = null,
+                    foreignSignature = false,
                 )
+            }
+            launch {
+                val flagged = runCatching {
+                    updatesRepository.currentCandidates().any {
+                        it.installed.packageName == pkg &&
+                            it.confidence == com.novastore.app.core.model.UpdateConfidence.FOREIGN_SIGNATURE
+                    }
+                }.getOrDefault(false)
+                if (flagged && packageName == pkg) state.update { it.copy(foreignSignature = true) }
             }
             // Everything starts at once: reviews no longer wait for the page.
             // Synthetic GitHub/GitLab release apps have no Play review feed.
@@ -268,6 +286,17 @@ class AppDetailsViewModel @Inject constructor(
             val requested = UpdateCandidate(installed = installed, available = version, source = version.source)
             // Mirror/web versions are delivered by Google Play when it has the build.
             val candidate = downloadUpdate.prepare(requested)
+            // An APKMirror build is fetched in the in-app APKMirror window;
+            // the file it hands over continues below on the next pass.
+            if (candidate.available.source == com.novastore.app.core.model.SOURCE_APKMIRROR &&
+                !playStoreRepository.hasMirrorOverride(version.packageName)
+            ) {
+                val page = playStoreRepository.apkMirrorPage(version.packageName, candidate.available.versionCode)
+                if (page != null) {
+                    state.update { it.copy(busy = false, apkMirrorPage = page) }
+                    return@launch
+                }
+            }
             updatesRepository.saveCandidate(candidate, UpdateState.DISCOVERED)
 
             val file = when (val download = downloadUpdate(candidate)) {
@@ -280,6 +309,17 @@ class AppDetailsViewModel @Inject constructor(
             val verified = when (val verification = verifyArtifact(candidate, file)) {
                 is AppResult.Failure -> {
                     android.util.Log.w("NovaInstall", "verification failed: ${verification.error}")
+                    if (verification.error is com.novastore.app.core.model.NovaError.SignatureMismatch &&
+                        current.installed != null
+                    ) {
+                        // Same verdict as the Updates screen: a clear choice, not an error.
+                        updatesRepository.saveCandidate(
+                            candidate.copy(confidence = com.novastore.app.core.model.UpdateConfidence.FOREIGN_SIGNATURE),
+                            UpdateState.DISCOVERED,
+                        )
+                        state.update { it.copy(busy = false, foreignSignature = true, error = null, errorRes = null) }
+                        return@launch
+                    }
                     return@launch fail(verification.error.localizedMessage)
                 }
                 is AppResult.Success -> verification.value
@@ -399,11 +439,24 @@ class AppDetailsViewModel @Inject constructor(
     }
 
     private fun isMirrorSource(source: String): Boolean =
-        source == com.novastore.app.core.model.SOURCE_APKPURE ||
-            source == com.novastore.app.core.model.SOURCE_APKCOMBO
+        com.novastore.app.core.model.isMirrorSource(source)
 
     private fun normalize(name: String?): String? =
         name?.trim()?.removePrefix("v")?.removePrefix("V")?.lowercase()?.takeIf { it.isNotEmpty() }
+
+    /** The APKMirror window caught the file: Nova downloads, checks and installs it. */
+    fun onApkMirrorFile(url: String, fileName: String, sizeBytes: Long?) {
+        val version = state.value.bestVersion ?: return
+        state.update { it.copy(apkMirrorPage = null) }
+        viewModelScope.launch {
+            playStoreRepository.registerMirrorOverride(version.packageName, url, fileName, sizeBytes, version.versionCode)
+            installOrUpdate()
+        }
+    }
+
+    fun closeApkMirror() {
+        state.update { it.copy(apkMirrorPage = null) }
+    }
 
     fun dismissNotice() {
         state.update { it.copy(notice = null) }
@@ -416,6 +469,27 @@ class AppDetailsViewModel @Inject constructor(
     // ------------------------------------------------------------------
     // Local app management (installed apps that may not be in the catalog)
     // ------------------------------------------------------------------
+
+    /** Hides this exact update of a differently signed app. */
+    fun hideForeignUpdate() {
+        val pkg = installedPackage ?: packageName ?: return
+        val code = state.value.bestVersion?.versionCode ?: return
+        viewModelScope.launch {
+            settingsDataStore.ignoreVersion(pkg, code)
+            updatesRepository.remove(pkg)
+            state.update { it.copy(foreignSignature = false) }
+        }
+    }
+
+    /** Clears the verdict and tries the update again (it is checked anew). */
+    fun retryForeignUpdate() {
+        val pkg = installedPackage ?: packageName ?: return
+        viewModelScope.launch {
+            updatesRepository.remove(pkg)
+            state.update { it.copy(foreignSignature = false) }
+            installOrUpdate()
+        }
+    }
 
     /** Opens the Android uninstall confirmation for this package. */
     fun uninstall() {

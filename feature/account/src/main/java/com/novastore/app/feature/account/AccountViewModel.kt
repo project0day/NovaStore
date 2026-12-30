@@ -81,6 +81,11 @@ class AccountViewModel @Inject constructor(
         runSignIn { accountRepository.signInWithWebToken(email, oauthToken) }
     }
 
+    /** Finishes sign-in with a Play token from the device's account system (Play services / microG). */
+    fun loginWithDevicePlayToken(email: String, playToken: String) {
+        runSignIn { accountRepository.signInWithDevicePlayToken(email, playToken) }
+    }
+
     fun reportError(message: String) {
         error.value = message
     }

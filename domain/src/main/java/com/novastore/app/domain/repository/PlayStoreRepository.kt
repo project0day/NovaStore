@@ -79,6 +79,12 @@ interface PlayStoreRepository {
      */
     suspend fun resolveMirrorDownload(packageName: String, versionCode: Long): List<PlayDownloadFile>?
 
+    /** APKMirror download page of this build, opened in the in-app APKMirror window. */
+    suspend fun apkMirrorPage(packageName: String, versionCode: Long): String? = null
+
+    /** True while a file link caught by an in-app mirror window is waiting to be used. */
+    suspend fun hasMirrorOverride(packageName: String): Boolean = false
+
     /**
      * Nova anonymous tier, stage two: concrete download files from the
      * APKCombo mirror, matched by version name, or null when it cannot

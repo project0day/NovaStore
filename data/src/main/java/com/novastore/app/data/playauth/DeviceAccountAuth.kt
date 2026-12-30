@@ -97,6 +97,40 @@ object DeviceAccountAuth {
     }
 
     /**
+     * Scope of a ready Google Play token. Google Play services (or microG)
+     * mint it themselves, device check included, so no DroidGuard step is
+     * left for Nova Store — the way that still works on phones whose Play
+     * sign-in otherwise ends in "MissingDroidguard".
+     */
+    const val PLAY_SCOPE = "oauth2:https://www.googleapis.com/auth/googleplay"
+
+    /**
+     * Session from a Play token issued by the device's account system.
+     * Known device registration ([previous]) is reused, so a refreshed token
+     * does not register the phone again.
+     */
+    @Throws(Exception::class)
+    fun loginWithPlayToken(
+        email: String,
+        playToken: String,
+        properties: java.util.Properties,
+        previous: AuthData? = null,
+    ): AuthData = com.novastore.playapi.helpers.PlayTokenAuth.build(email, playToken, properties, previous)
+
+    /**
+     * A fresh Play token for [email] without any UI (the user already
+     * allowed Nova Store once). Null when the account is gone or access
+     * was withdrawn. Background thread only.
+     */
+    fun refreshPlayToken(context: Context, email: String, stale: String?): String? = runCatching {
+        val manager = AccountManager.get(context)
+        if (!stale.isNullOrBlank()) manager.invalidateAuthToken(ACCOUNT_TYPE, stale)
+        val account = manager.getAccountsByType(ACCOUNT_TYPE).firstOrNull { it.name == email }
+            ?: Account(email, ACCOUNT_TYPE)
+        manager.blockingGetAuthToken(account, PLAY_SCOPE, false)
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /**
      * Fetches the OAuth token. Must be called from a background thread.
      * [AccountManager.blockingGetAuthToken] handles consent dialogs and
      * network retries internally.
