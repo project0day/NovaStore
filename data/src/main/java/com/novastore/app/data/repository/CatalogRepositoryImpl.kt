@@ -498,7 +498,7 @@ class CatalogRepositoryImpl @Inject constructor(
      */
     /** One row per build: direct downloads before APKMirror's window, a plain APK before a bundle. */
     private fun pickMirrorBuilds(all: List<com.novastore.app.core.model.AppVersion>) =
-        all.groupBy { it.versionCode }
+        com.novastore.app.core.model.withoutApkMirrorWhenDirect(all).groupBy { it.versionCode }
             .map { (_, same) ->
                 same.minWith(
                     compareBy<com.novastore.app.core.model.AppVersion>(
@@ -536,7 +536,10 @@ class CatalogRepositoryImpl @Inject constructor(
                     val answer = answers.receive()
                     if (answer.isEmpty()) return@repeat
                     found += answer
-                    if (round < 2) onPartial(details.copy(versions = pickMirrorBuilds(found)))
+                    // An APKMirror-only answer waits: a one-tap source may still come.
+                    if (round < 2 && found.any { it.source != com.novastore.app.core.model.SOURCE_APKMIRROR }) {
+                        onPartial(details.copy(versions = pickMirrorBuilds(found)))
+                    }
                 }
             }
             if (found.isNotEmpty()) return details.copy(versions = pickMirrorBuilds(found))

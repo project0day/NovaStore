@@ -91,3 +91,11 @@ fun preferDirectDownload(versions: List<AppVersion>, installedCode: Long?): AppV
         .maxByOrNull { it.versionCode }
         ?: newest
 }
+
+/**
+ * APKMirror is the last resort: its builds are dropped whenever APKPure,
+ * Uptodown or another one-tap source carries the app at all — even with an
+ * older build (they catch up within a day or two, without the in-app window).
+ */
+fun withoutApkMirrorWhenDirect(versions: List<AppVersion>): List<AppVersion> =
+    if (versions.any { it.source != SOURCE_APKMIRROR }) versions.filter { it.source != SOURCE_APKMIRROR } else versions

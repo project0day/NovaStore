@@ -16,7 +16,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -64,6 +65,10 @@ internal fun ApkMirrorWindow(
     var showPage by remember { mutableStateOf(false) }
     var delivered by remember { mutableStateOf(false) }
     val holder = remember { arrayOfNulls<WebView>(1) }
+    // Dialog windows do not always receive the system bar insets: take them
+    // from the screen underneath, where they are reliable.
+    val bars = androidx.compose.foundation.layout.WindowInsets.systemBars
+        .asPaddingValues()
 
     // Follow the download links as soon as they exist: ad-heavy pages may
     // never report "finished".
@@ -84,7 +89,7 @@ internal fun ApkMirrorWindow(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize().padding(bars)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -118,14 +123,16 @@ internal fun ApkMirrorWindow(
                                 settings.domStorageEnabled = true
                                 android.webkit.CookieManager.getInstance().setAcceptCookie(true)
                                 webViewClient = object : WebViewClient() {
+                                    // The file itself is served through a redirect to APKMirror's
+                                    // storage host: redirects are followed, taps on outside links are not.
                                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                                        !isAllowed(request.url.host.orEmpty())
+                                        !request.isRedirect && !isAllowed(request.url.host.orEmpty())
 
                                     override fun shouldInterceptRequest(
                                         view: WebView,
                                         request: WebResourceRequest,
                                     ): WebResourceResponse? =
-                                        if (isAllowed(request.url.host.orEmpty())) {
+                                        if (request.isForMainFrame || isAllowed(request.url.host.orEmpty())) {
                                             null
                                         } else {
                                             WebResourceResponse(
@@ -141,6 +148,7 @@ internal fun ApkMirrorWindow(
                                 setDownloadListener { url, _, contentDisposition, mimeType, length ->
                                     if (delivered) return@setDownloadListener
                                     delivered = true
+                                    android.util.Log.i("NovaApkMirror", "file handed over: ${android.net.Uri.parse(url).host} ($length bytes)")
                                     val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
                                     onFile(url, name, length.takeIf { it > 0 })
                                 }

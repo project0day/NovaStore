@@ -664,7 +664,7 @@ class PlayStoreRepositoryImpl @Inject constructor(
         uptodown: List<AppVersion>,
         apkMirror: List<AppVersion> = emptyList(),
     ): List<AppVersion> =
-        (pure + uptodown + apkMirror)
+        com.novastore.app.core.model.withoutApkMirrorWhenDirect(pure + uptodown + apkMirror)
             .groupBy { it.versionCode }
             .map { (_, same) ->
                 // Direct downloads (APKPure, Uptodown) win over APKMirror's
